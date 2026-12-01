@@ -11,7 +11,7 @@ This repository is published progressively from a private working tree. What is 
 | `shared/` | the parts of the portable contract and the shared timing code the CH559 target uses |
 | `webflash/` | the browser flasher, served at the site below |
 
-**Flash a board from the browser:** https://crowdwave.github.io/tellyboy-public/ (Chrome or Edge;
+**Flash a board from the browser:** https://dukedougal.github.io/tellyboy/ (Chrome or Edge;
 WebUSB is not available in Firefox or Safari).
 
 Licence: MIT (`LICENSE`).
