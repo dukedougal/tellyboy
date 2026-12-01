@@ -1,10 +1,8 @@
 /* wch-isp.js — flash a WCH CH55x part (the CH559) through its ROM USB bootloader, over WebUSB.
  *
  * The bootloader enumerates as 4348:55e0 when the board is started with its PROG button held. It
- * speaks a small command protocol on bulk endpoints 0x02 (out) and 0x82 (in). The protocol is not
- * published by WCH; it was learned from ch55xtool 1.0.4 (MIT), the tool targets/ch559/tools/flash.sh
- * uses, and is credited in webflash/README.md ("The WCH parts"). This file is an implementation of that
- * protocol, not a copy of the tool.
+ * speaks a small command protocol on bulk endpoints 0x02 (out) and 0x82 (in), which WCH does not
+ * publish; where it was learned is recorded in CREDITS.md.
  *
  * A command is [code, length low, length high, payload...]; the reply is [code, status, length low,
  * length high, payload...]. The sequence for a program flash:
