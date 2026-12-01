@@ -62,8 +62,12 @@ PORTS = {
     # raw USB vendor protocol, so on Windows the bootloader also needs a WinUSB driver bound (Zadig).
     # The CH559 is the unified target, targets/ch559 ("dir"), not the original port.
     "ch559":       dict(name="CH559",       mcu="CH559",       flasher="wch-isp", dir="targets/ch559",
+                        # targets/ch559/README.md and BUILD.md: core, clock, memory, pins
+                        summary="8-bit 8051 core at 48 MHz, 6 KB of RAM and 60 KB of flash. Composite video comes "
+                                "from one pin (P3.2) and audio from another (P1.5), with nothing else added.",
                         usb=dict(vendorId=0x4348, productId=0x55e0),
-                        note="hold PROG and press RESET, then connect; the bootloader is 4348:55e0 (targets/ch559/BUILD.md)"),
+                        note="hold PROG, tap RESET, then release PROG. The board waits in its bootloader, "
+                             "which the browser lists as a USB device with ID 4348:55e0."),  # targets/ch559/BUILD.md section 4
     "ch570":       dict(name="CH570",       mcu="CH570",       flasher="wch-isp"),
     "ch32v203":    dict(name="CH32V203",    mcu="CH32V203",    flasher="wch-isp"),
 
@@ -104,6 +108,58 @@ def discover_apps(port_dir: pathlib.Path):
         for s in sorted((ROOT / "shared" / "apps").glob("*.c")):
             apps.append(dict(name=s.stem, kind="shared"))
     return apps
+
+
+SCREENSHOT_EXTENSIONS = (".jpg", ".png", ".webp")
+
+
+def read_catalogue(port_dir: pathlib.Path):
+    """A target's CATALOGUE.md: '# group', '## name', a title line, then a description paragraph.
+
+    Returns {name: dict(group, title, description)}. The format is described at the top of
+    targets/ch559/CATALOGUE.md. A program it does not mention is still listed, just without words.
+    """
+    path = port_dir / "CATALOGUE.md"
+    entries, group, current = {}, None, None
+    if not path.is_file():
+        return entries
+    for line in path.read_text().splitlines():
+        if line.startswith("## "):
+            current = dict(group=group, title=None, description=[])
+            entries[line[3:].strip()] = current
+        elif line.startswith("# "):
+            group, current = line[2:].strip(), None
+        elif current is not None and line.strip():
+            if current["title"] is None:
+                current["title"] = line.strip()
+            else:
+                current["description"].append(line.strip())
+    for entry in entries.values():
+        entry["description"] = " ".join(entry["description"])
+    return entries
+
+
+def describe_apps(pid: str, port_dir: pathlib.Path, apps):
+    """Add each app's catalogue words, its screenshot and the size of its built image."""
+    catalogue = read_catalogue(port_dir)
+    groups = [e["group"] for e in catalogue.values() if e["group"]]
+    for app in apps:
+        entry = catalogue.get(app["name"])
+        if entry:
+            app.update(title=entry["title"], description=entry["description"], group=entry["group"])
+        for ext in SCREENSHOT_EXTENSIONS:
+            shot = port_dir / "screenshots" / (app["name"] + ext)
+            if shot.is_file():
+                app["screenshot"] = f"screenshots/{pid}/{app['name']}{ext}"
+                app["screenshot_source"] = str(shot.relative_to(ROOT))
+                break
+        built = WEB / "artifacts" / pid / app["name"]
+        if built.is_dir():
+            app["image_bytes"] = sum(f.stat().st_size for f in built.rglob("*") if f.is_file())
+    # the catalogue's order first (groups as written, programs as written), anything it omits after
+    order = {name: i for i, name in enumerate(catalogue)}
+    apps.sort(key=lambda a: order.get(a["name"], len(order)))
+    return list(dict.fromkeys(groups))
 
 
 def port_resolves_shared(port_dir: pathlib.Path) -> bool:
@@ -159,10 +215,11 @@ def build(only=None):
         if not pdir.is_dir():
             continue
         entry = dict(id=pid, name=meta["name"], mcu=meta["mcu"], flasher=meta["flasher"])
-        for k in ("usb", "dfu", "uf2", "note"):
+        for k in ("usb", "dfu", "uf2", "note", "summary"):
             if k in meta:
                 entry[k] = meta[k]
         entry["apps"] = discover_apps(pdir)
+        entry["groups"] = describe_apps(pid, pdir, entry["apps"])
         layout = read_flash_layout(pdir)
         if layout:
             entry["flash"] = layout

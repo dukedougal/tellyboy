@@ -91,6 +91,13 @@ there cites its source — the same no-magic-numbers rule the firmware follows.
 
 ---
 
+## What each program says about itself
+
+The page shows each program's title, group and description from its target's `CATALOGUE.md`
+(format at the top of `targets/ch559/CATALOGUE.md`), and its picture from
+`<target>/screenshots/<program>.jpg` (or `.png`, `.webp`). A program with no picture gets a drawn
+placeholder; a program the catalogue does not mention is listed under "Other programs".
+
 ## Adding a port
 
 Nothing here needs editing if the port follows [`docs/PORT-APPS.md`](../docs/PORT-APPS.md): add it

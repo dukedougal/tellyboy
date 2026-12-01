@@ -4,62 +4,44 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>tellyboy — flash a board from the browser</title>
+<meta name="description" content="Composite video and audio from one pin of a cheap microcontroller. Pick a program and flash it from the browser.">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 
-<header>
-  <h1>tellyboy</h1>
-  <p class="sub">Pick a board, pick an app, plug it in, flash it. No toolchain, no install.</p>
+<header class="hero">
+  <div class="wrap">
+    <p class="brand">tellyboy</p>
+    <h1>A television picture from one pin of a cheap microcontroller.</h1>
+    <p class="lede">No DAC and nothing added to the board: every level on the wire is a density of ones in a
+      bitstream. Pick a program below and flash it straight from this page.</p>
+    <ol class="steps">
+      <li><strong>Put the board in its bootloader.</strong> Each board says how.</li>
+      <li><strong>Press Flash</strong> on the program you want.</li>
+      <li><strong>Choose the board</strong> in the browser's device list.</li>
+    </ol>
+  </div>
 </header>
 
 <!-- Filled in by js/app.js (showBrowserSupport) when a board here needs something this browser lacks. -->
-<div id="unsupported" class="banner error" role="alert" hidden></div>
-<noscript><div class="banner error"><strong>This page needs JavaScript</strong> to list and flash boards.</div></noscript>
+<div class="wrap"><div id="unsupported" class="banner" role="alert" hidden></div></div>
+<noscript><div class="wrap"><div class="banner"><strong>This page needs JavaScript</strong> to list and flash programs.</div></div></noscript>
 
-<main>
-  <section id="catalogue">
-    <div class="toolbar">
-      <input id="filter" type="search" placeholder="filter boards and apps…" autocomplete="off">
-      <label class="check"><input type="checkbox" id="only-flashable"> only what this browser can flash</label>
-    </div>
-    <div id="ports" class="ports"></div>
-  </section>
+<nav class="index" aria-label="Boards">
+  <div class="wrap index-row">
+    <ul id="board-links" class="board-links"></ul>
+    <input id="filter" type="search" placeholder="Find a program…" autocomplete="off" aria-label="Find a program">
+  </div>
+</nav>
 
-  <aside id="panel" class="panel" hidden>
-    <button class="close" id="panel-close" aria-label="close">×</button>
-    <h2 id="panel-title">—</h2>
-    <p id="panel-sub" class="sub"></p>
-    <div id="panel-note" class="note" hidden></div>
+<main id="boards" class="wrap"></main>
+<p id="nothing" class="wrap empty" hidden>No program matches that.</p>
 
-    <div class="field">
-      <label for="app-select">App</label>
-      <select id="app-select"></select>
-    </div>
-
-    <div id="artifact-state" class="artifact"></div>
-
-    <button id="flash-btn" class="primary" disabled>Connect and flash</button>
-
-    <div class="progress" id="progress-wrap" hidden>
-      <div class="bar"><div id="bar-fill"></div></div>
-      <span id="bar-pct">0%</span>
-    </div>
-
-    <pre id="log" class="log" hidden></pre>
-  </aside>
-</main>
-
-<footer>
-  <p>
-    Generated from the tree by <code>webflash/tools/make_manifest.py</code> —
-    <span id="meta-line">…</span>
-  </p>
-  <p class="fine">
-    Flashing writes to your board's flash memory. Nothing here can undo that; keep a known-good
-    build to hand. Where the protocol allows it, the board's identity is checked before writing and
-    a mismatch is refused.
-  </p>
+<footer class="wrap">
+  <p>Flashing replaces the program on the board. A board can always be put back into its bootloader and
+    flashed again.</p>
+  <p class="fine">Built from the source tree <span id="meta-line"></span>. Source and build instructions:
+    <a href="https://github.com/dukedougal/tellyboy">github.com/dukedougal/tellyboy</a>.</p>
 </footer>
 
 <!-- webdfu is a classic script (it defines a `dfu` global), so it must load BEFORE the
