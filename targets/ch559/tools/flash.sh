@@ -13,7 +13,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CANDIDATES=(
   "${CH559_PY:-}"
   "$HERE/.venv/bin/python3"
-  "$HERE/../resources/prior_projects/ch559_tv/venv/bin/python3"
   "python3"
 )
 
@@ -26,7 +25,7 @@ done
 
 if [ -z "$PY" ]; then
   echo "[flash] No python with pyusb+ch55xtool found." >&2
-  echo "[flash] Fix: python3 -m venv .venv && .venv/bin/pip install pyusb ch55xtool  (BUILD.md §4.1), or set CH559_PY=..." >&2
+  echo "[flash] Fix: python3 -m venv .venv && .venv/bin/pip install pyusb ch55xtool  (BUILD.md section 4.2), or set CH559_PY=..." >&2
   exit 2
 fi
 
