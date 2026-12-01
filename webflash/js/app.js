@@ -271,7 +271,7 @@ async function flash(port, app, log, progress) {
 /* ---- start ------------------------------------------------------------------------------------------ */
 (async function main() {
   try {
-    manifest = await (await fetch("manifest.json")).json();
+    manifest = await (await fetch("manifest.json", { cache: "no-cache" })).json();   /* always the current list */
   } catch {
     $("#boards").replaceChildren(el("p", { class: "empty", text: "The list of programs (manifest.json) is missing from the site." }));
     return;
