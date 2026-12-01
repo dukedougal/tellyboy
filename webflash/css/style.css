@@ -15,7 +15,9 @@ a{color:var(--accent)}
 
 /* ---- the top of the page ------------------------------------------------------------------- */
 .hero{padding:3.5rem 0 2rem;background:radial-gradient(120% 140% at 0% 0%,#1b2440 0%,var(--bg) 60%)}
-.brand{margin:0 0 .75rem;font:600 .85rem/1 var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--accent)}
+/* the logo is the last frame of "Warm Tube", the opening of the part one video: drawn at half its pixel size */
+.logo{display:block;width:305px;max-width:70vw;height:auto;margin:0 0 1.5rem;border-radius:18px;
+  filter:drop-shadow(0 0 24px rgba(123,255,159,.18))}
 .hero h1{margin:0;max-width:22ch;font-size:clamp(1.8rem,4.5vw,2.8rem);line-height:1.15;letter-spacing:-.02em}
 .lede{max-width:62ch;margin:1rem 0 0;color:var(--dim);font-size:1.05rem}
 .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.75rem;margin:2rem 0 0;padding:0;
