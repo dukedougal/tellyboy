@@ -3,8 +3,8 @@
  * The bootloader enumerates as 4348:55e0 when the board is started with its PROG button held. It
  * speaks a small command protocol on bulk endpoints 0x02 (out) and 0x82 (in). The protocol is not
  * published by WCH; it was learned from ch55xtool 1.0.4 (MIT), the tool targets/ch559/tools/flash.sh
- * uses, and is credited in CREDITS.md. This file is an implementation of that protocol, not a copy of
- * the tool.
+ * uses, and is credited in webflash/README.md ("The WCH parts"). This file is an implementation of that
+ * protocol, not a copy of the tool.
  *
  * A command is [code, length low, length high, payload...]; the reply is [code, status, length low,
  * length high, payload...]. The sequence for a program flash:

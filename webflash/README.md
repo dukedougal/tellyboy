@@ -19,9 +19,9 @@ node webflash/tools/selftest.mjs               # 104 checks: protocol, manifest,
 | | |
 |---|---|
 | **vendored, mature** | `esptool-js` 0.6.1 (Apache-2.0) and `webdfu` (ISC) — see [`vendor/README-PROVENANCE.md`](vendor/README-PROVENANCE.md) |
-| **written here** | manifest generation, the catalogue UI, the ESP32-S31 ROM fallback, the UF2 backend, artifact collection |
+| **written here** | manifest generation, the catalogue UI, the ESP32-S31 ROM fallback, the UF2 backend, the CH55x (CH559) WCH bootloader backend, artifact collection |
 | **NOT tested against hardware** | every flashing path |
-| **not written** | the WCH ISP backend (4 ports), SAM-BA (1 port) |
+| **not written** | the WCH ISP backend for the CH570 and CH32V203 (a different bootloader), SAM-BA (1 port) |
 | **not possible** | mspm0c1104 — SWD only |
 
 **No board has been flashed by this page.** The protocol code is written from published
@@ -40,7 +40,8 @@ and your normal flashing tool to hand.
 | esp32s31, -new, -synth, -teletext | WebSerial | `esp-rom` — written here | **esptool-js 0.6.1 has no `esp32s31` target** (preview silicon) |
 | stm32h7 | WebUSB (DFU 1.1 + DfuSe) | `dfu` — **vendored webdfu** | parses the DfuSe memory map from the descriptor |
 | samd21, rp2350 | File System Access (UF2) | `uf2` | written |
-| ch559, ch570, ch32v203 | WebUSB (WCH ISP) | `wch-isp` | **not written** |
+| ch559 | WebUSB (WCH CH55x bootloader) | `wch-isp` | written, not yet run on a board from a browser |
+| ch570, ch32v203 | WebUSB (WCH ISP) | — | **not written** |
 | sam3x8e | WebSerial (SAM-BA) | `samba` | **not written** |
 | mspm0c1104 | SWD probe | — | **impossible in a browser** |
 
@@ -55,10 +56,13 @@ failing at the click. HTTPS (or localhost) is required, and every connection nee
 
 ### The WCH parts are the expensive ones
 
-Four ports use WCH's proprietary ISP over raw USB. The protocol is known — `ch55xtool` is Python,
-`wchisp` is Rust — but **nothing implements it in JavaScript**, so that is original work. It also
-needs WinUSB driver binding (Zadig) on Windows, because a vendor-specific device has no class
-driver for WebUSB to claim. The ESP and DFU paths have neither problem.
+Four ports use WCH's proprietary ISP over raw USB. WCH does not publish it. `js/flashers/wch-isp.js`
+speaks the CH55x bootloader's version of it (the CH559), learned from **ch55xtool** 1.0.4 (MIT,
+https://github.com/MarsTechHAN/ch552tool), the tool the CH559 target's own `tools/flash.sh` uses: its
+command codes, packet layout and the key derivation that XORs the image in transit. The CH570 and
+CH32V203 use a different bootloader and are not covered. A vendor-specific device also needs WinUSB
+driver binding (Zadig) on Windows, because there is no class driver for WebUSB to claim. The ESP and
+DFU paths have neither problem.
 
 ---
 
