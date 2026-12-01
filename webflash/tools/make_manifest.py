@@ -210,7 +210,7 @@ def main():
         return 0
     out.write_text(text)
     m = json.loads(text)
-    print(f"  wrote {out.relative_to(ROOT)}")
+    print(f"  wrote {out.relative_to(ROOT) if out.is_relative_to(ROOT) else out}")
     print(f"  {m['counts']['ports']} ports, {m['counts']['flashable']} flashable from a browser, "
           f"{m['counts']['apps']} app entries")
     for p in m["ports"]:
