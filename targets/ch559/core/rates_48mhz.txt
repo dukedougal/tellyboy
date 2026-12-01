@@ -1,0 +1,4 @@
+# The one clock plan core/tv.c was written for (24 MHz bit clock, Fsys 48 MHz): the rate table of the
+# programs that use it (hello, audiotest, demo). Columns as every rates.txt: PLL multiplier, system
+# divisor, LED divisor, label. ch559_clock_tree.h names the same plan.
+24  6  2   24.0M CPU48

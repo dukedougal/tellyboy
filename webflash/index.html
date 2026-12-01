@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tellyboy — flash a board from the browser</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header>
+  <h1>tellyboy</h1>
+  <p class="sub">Pick a board, pick an app, plug it in, flash it. No toolchain, no install.</p>
+</header>
+
+<div id="unsupported" class="banner error" hidden>
+  <strong>This browser cannot flash.</strong>
+  WebSerial and WebUSB are Chromium-only — Chrome, Edge or Opera. Firefox and Safari do not
+  implement them and have no stated plan to. You can still browse the catalogue below.
+</div>
+
+<main>
+  <section id="catalogue">
+    <div class="toolbar">
+      <input id="filter" type="search" placeholder="filter boards and apps…" autocomplete="off">
+      <label class="check"><input type="checkbox" id="only-flashable"> only what this browser can flash</label>
+    </div>
+    <div id="ports" class="ports"></div>
+  </section>
+
+  <aside id="panel" class="panel" hidden>
+    <button class="close" id="panel-close" aria-label="close">×</button>
+    <h2 id="panel-title">—</h2>
+    <p id="panel-sub" class="sub"></p>
+    <div id="panel-note" class="note" hidden></div>
+
+    <div class="field">
+      <label for="app-select">App</label>
+      <select id="app-select"></select>
+    </div>
+
+    <div id="artifact-state" class="artifact"></div>
+
+    <button id="flash-btn" class="primary" disabled>Connect and flash</button>
+
+    <div class="progress" id="progress-wrap" hidden>
+      <div class="bar"><div id="bar-fill"></div></div>
+      <span id="bar-pct">0%</span>
+    </div>
+
+    <pre id="log" class="log" hidden></pre>
+  </aside>
+</main>
+
+<footer>
+  <p>
+    Generated from the tree by <code>webflash/tools/make_manifest.py</code> —
+    <span id="meta-line">…</span>
+  </p>
+  <p class="fine">
+    Flashing writes to your board's flash memory. Nothing here can undo that; keep a known-good
+    build to hand. Where the protocol allows it, the board's identity is checked before writing and
+    a mismatch is refused.
+  </p>
+</footer>
+
+<!-- webdfu is a classic script (it defines a `dfu` global), so it must load BEFORE the
+     modules that read it. Vendored: see vendor/README-PROVENANCE.md. -->
+<script src="vendor/webdfu/dfu.js"></script>
+<script src="vendor/webdfu/dfuse.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

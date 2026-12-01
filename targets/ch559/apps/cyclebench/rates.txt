@@ -1,0 +1,15 @@
+# apps/cyclebench — the same clock plan as maze, so the cycle figures are for the clock the maze runs at.
+#
+# THE ONE SOURCE. tools/ch559_video_timing.c --table reads this file and writes the geometry of
+# BOTH standards into build/maze/generated/ch559_rate_table.h.
+#
+#   Fpll = 12 MHz x 24 = 288 MHz (the only PLL proven on this board)
+#   Fsys = 288 / 5 = 57.6 MHz    (measured stable above the 56 MHz rating)
+#   bit rate = 57.6 / 2 = 28.8 MHz (the fastest gapless LED-DMA rate ever measured here)
+#
+# WHY THE FASTEST CLOCK. This app is CPU-bound, not DMA-bound: the raycaster has a whole field to
+# cast 160 columns in, and Fsys is what that budget is made of. 57.6 MHz gives about 289,000 machine
+# cycles per PAL field and 912 per scanline. The picture needs 160 bytes of active window and this
+# plan has 189 (NTSC) / 186 (PAL).
+
+24  5  2   28.8M CPU58

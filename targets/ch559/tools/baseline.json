@@ -1,0 +1,156 @@
+{
+ "_source": "tmp/reference/build/<program>/main.mem: ports/ch559 copied to tmp/reference and built 2026-11-29 with SDCC 4.5.0 #15242 (plan step 2.4)",
+ "alien": {
+  "code_bytes": 4622,
+  "stack_available": 187,
+  "stack_start": "0x45",
+  "xram_bytes": 131,
+  "xram_end": "0x07c2",
+  "xram_max": 3776,
+  "xram_start": "0x0740"
+ },
+ "audiotest": {
+  "code_bytes": 54994,
+  "stack_available": 84,
+  "stack_start": "0xac",
+  "xram_bytes": 61,
+  "xram_end": "0x113c",
+  "xram_max": 1792,
+  "xram_start": "0x1100"
+ },
+ "border": {
+  "code_bytes": 2450,
+  "stack_available": 198,
+  "stack_start": "0x3a",
+  "xram_bytes": 45,
+  "xram_end": "0x076c",
+  "xram_max": 4288,
+  "xram_start": "0x0740"
+ },
+ "box320": {
+  "code_bytes": 2915,
+  "stack_available": 203,
+  "stack_start": "0x35",
+  "xram_bytes": 52,
+  "xram_end": "0x1133",
+  "xram_max": 1792,
+  "xram_start": "0x1100"
+ },
+ "clocktest": {
+  "code_bytes": 7768,
+  "stack_available": 145,
+  "stack_start": "0x6f",
+  "xram_bytes": 62,
+  "xram_end": "0x113d",
+  "xram_max": 1792,
+  "xram_start": "0x1100"
+ },
+ "cube": {
+  "code_bytes": 6316,
+  "stack_available": 120,
+  "stack_start": "0x88",
+  "xram_bytes": 306,
+  "xram_end": "0x0871",
+  "xram_max": 4160,
+  "xram_start": "0x0740"
+ },
+ "cubeshaded": {
+  "code_bytes": 7426,
+  "stack_available": 62,
+  "stack_start": "0xc2",
+  "xram_bytes": 305,
+  "xram_end": "0x0870",
+  "xram_max": 4160,
+  "xram_start": "0x0740"
+ },
+ "cyclebench": {
+  "code_bytes": 5347,
+  "stack_available": 195,
+  "stack_start": "0x3d",
+  "xram_bytes": 581,
+  "xram_end": "0x1544",
+  "xram_max": 1280,
+  "xram_start": "0x1300"
+ },
+ "demo": {
+  "code_bytes": 46019,
+  "stack_available": 100,
+  "stack_start": "0x9c",
+  "xram_bytes": 69,
+  "xram_end": "0x1144",
+  "xram_max": 1792,
+  "xram_start": "0x1100"
+ },
+ "grayscaletest": {
+  "code_bytes": 3308,
+  "stack_available": 195,
+  "stack_start": "0x3d",
+  "xram_bytes": 61,
+  "xram_end": "0x113c",
+  "xram_max": 1792,
+  "xram_start": "0x1100"
+ },
+ "hello": {
+  "code_bytes": 6652,
+  "stack_available": 98,
+  "stack_start": "0x9e",
+  "xram_bytes": 61,
+  "xram_end": "0x113c",
+  "xram_max": 1792,
+  "xram_start": "0x1100"
+ },
+ "lattice": {
+  "code_bytes": 5030,
+  "stack_available": 187,
+  "stack_start": "0x45",
+  "xram_bytes": 132,
+  "xram_end": "0x07c3",
+  "xram_max": 3776,
+  "xram_start": "0x0740"
+ },
+ "maze8bit": {
+  "code_bytes": 52632,
+  "stack_available": 69,
+  "stack_start": "0xbb",
+  "xram_bytes": 1085,
+  "xram_end": "0x156c",
+  "xram_max": 1744,
+  "xram_start": "0x1130"
+ },
+ "maze8bitcolor": {
+  "code_bytes": 58451,
+  "stack_available": 65,
+  "stack_start": "0xbf",
+  "xram_bytes": 1328,
+  "xram_end": "0x17bf",
+  "xram_max": 1392,
+  "xram_start": "0x1290"
+ },
+ "plasma": {
+  "code_bytes": 4763,
+  "stack_available": 186,
+  "stack_start": "0x46",
+  "xram_bytes": 144,
+  "xram_end": "0x07cf",
+  "xram_max": 3776,
+  "xram_start": "0x0740"
+ },
+ "textstress": {
+  "code_bytes": 7143,
+  "stack_available": 148,
+  "stack_start": "0x6c",
+  "xram_bytes": 87,
+  "xram_end": "0x1056",
+  "xram_max": 2048,
+  "xram_start": "0x1000"
+ },
+ "torusmesh": {
+  "code_bytes": 10304,
+  "stack_available": 46,
+  "stack_start": "0xd2",
+  "xram_bytes": 2652,
+  "xram_end": "0x119b",
+  "xram_max": 4160,
+  "xram_start": "0x0740"
+ }
+}

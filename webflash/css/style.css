@@ -1,0 +1,92 @@
+/* Deliberately one small stylesheet with no framework and no build step: this page has to keep
+   working years from now with nothing installed, which is the same reason the flashers vendor
+   nothing. Dark by default because it is looked at next to a television in a dim room. */
+:root{
+  --bg:#12131a; --panel:#1b1d27; --line:#2c2f3d; --ink:#e8e9f0; --dim:#9aa0b4;
+  --ok:#5ad48a; --warn:#f0c05a; --no:#e06b6b; --accent:#6ea8ff;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+header{padding:2rem 1.5rem 1rem;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:1.9rem;letter-spacing:-.02em}
+.sub{margin:.35rem 0 0;color:var(--dim)}
+
+.banner{margin:1rem 1.5rem;padding:.85rem 1rem;border-radius:8px;border:1px solid var(--line)}
+.banner.error{border-color:#5a2a2a;background:#2a1a1c}
+
+main{display:grid;grid-template-columns:1fr;gap:1.5rem;padding:1.5rem;align-items:start}
+@media(min-width:1000px){main{grid-template-columns:1fr 360px}}
+
+.toolbar{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;margin-bottom:1rem}
+#filter{
+  flex:1 1 260px;padding:.55rem .75rem;border-radius:8px;
+  border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;
+}
+.check{color:var(--dim);display:flex;gap:.4rem;align-items:center;white-space:nowrap}
+
+.ports{display:grid;gap:.9rem;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.card{
+  background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem;
+  display:flex;flex-direction:column;gap:.35rem;
+}
+.card.no,.card.planned{opacity:.72}
+.card h3{margin:0;font-size:1.05rem}
+.card .mcu{margin:0;color:var(--dim);font-family:var(--mono);font-size:.82rem}
+.card .transport{margin:.2rem 0 0;font-size:.82rem}
+.card .transport.ok{color:var(--ok)}
+.card .transport.planned{color:var(--warn)}
+.card .transport.no{color:var(--no)}
+.card .count{margin:0;color:var(--dim);font-size:.82rem}
+.card .why{margin:.4rem 0 0;color:var(--dim);font-size:.78rem;line-height:1.45}
+.card button{
+  margin-top:.6rem;padding:.5rem .75rem;border-radius:7px;cursor:pointer;font:inherit;
+  border:1px solid var(--accent);background:transparent;color:var(--accent);
+}
+.card button:hover{background:rgba(110,168,255,.12)}
+.empty{color:var(--dim)}
+
+.panel{
+  position:sticky;top:1.5rem;background:var(--panel);border:1px solid var(--line);
+  border-radius:10px;padding:1.1rem;
+}
+.panel h2{margin:0 0 .1rem;font-size:1.15rem}
+.panel .close{
+  float:right;background:none;border:0;color:var(--dim);font-size:1.4rem;cursor:pointer;line-height:1
+}
+.note{
+  margin:.75rem 0 0;padding:.6rem .7rem;border-radius:7px;font-size:.82rem;
+  background:rgba(240,192,90,.09);border:1px solid rgba(240,192,90,.28);color:#f3d79a
+}
+.field{margin-top:1rem}
+.field label{display:block;font-size:.8rem;color:var(--dim);margin-bottom:.3rem}
+#app-select{
+  width:100%;padding:.5rem;border-radius:7px;border:1px solid var(--line);
+  background:var(--bg);color:var(--ink);font:inherit
+}
+.artifact{margin-top:.75rem;font-size:.82rem;color:var(--dim);font-family:var(--mono)}
+.artifact.ready{color:var(--ok)}
+.artifact.missing{color:var(--warn)}
+
+.primary{
+  width:100%;margin-top:1rem;padding:.65rem;border-radius:8px;cursor:pointer;font:inherit;
+  font-weight:600;border:0;background:var(--accent);color:#0d1017
+}
+.primary:disabled{background:var(--line);color:var(--dim);cursor:not-allowed}
+
+.progress{display:flex;gap:.6rem;align-items:center;margin-top:.85rem}
+.bar{flex:1;height:7px;background:var(--bg);border-radius:4px;overflow:hidden}
+#bar-fill{height:100%;width:0;background:var(--ok);transition:width .15s}
+#bar-pct{font-family:var(--mono);font-size:.78rem;color:var(--dim);min-width:3ch}
+
+.log{
+  margin-top:.85rem;padding:.6rem;max-height:230px;overflow:auto;
+  background:var(--bg);border:1px solid var(--line);border-radius:7px;
+  font-family:var(--mono);font-size:.76rem;white-space:pre-wrap;color:var(--dim)
+}
+footer{padding:1.5rem;border-top:1px solid var(--line);color:var(--dim);font-size:.82rem}
+footer code{font-family:var(--mono);color:var(--ink)}
+.fine{max-width:60ch}

@@ -1,0 +1,50 @@
+# apps/clocktest — the clock permutations to show on the television, one per line.
+#
+# THE ONE SOURCE. tools/ch559_video_timing.c --table reads this file and writes
+# build/clocktest/generated/ch559_rate_table.h: the clock plan AND the PAL geometry derived for it,
+# so the firmware cannot run one clock while drawing another's line.
+#
+# Columns:  pll_mult  sys_div  led_div   [label]
+#   Fpll = 12 MHz (internal RC) x pll_mult        (datasheet: recommended 24..350 MHz)
+#   Fsys = Fpll / sys_div                          (datasheet maximum 56 MHz)
+#   bit rate = Fsys / led_div                      (led_div >= 2; 1 halts the LED engine, measured)
+# USB needs Fpll / Kusb == 48 MHz exactly; this app does not use USB, so any Fpll is allowed.
+#
+# Order: proven silicon first, then the untested clocks, worst risk last. Every line runs under the
+# watchdog, so a clock that hangs the CPU resets the board instead of needing the bootloader button.
+# Status words below are from the 2026-06 bring-up measurements recorded in the project notes.
+
+# --- proven silicon: Fpll 288 MHz, Fsys 48 MHz (stock) and 57.6 MHz (stable above the 56 MHz rating)
+24  6  2   24.0M CPU48 NOW
+24  5  2   28.8M CPU58 8xNTSC
+24  5  3   19.2M CPU58 INBAND
+24  6  3   16.0M CPU48 NEAR FSC
+
+# --- untested PLL settings that keep USB possible (not used here, but they are the practical ones)
+#
+# 28/6/2 is the one that matters, and it is here to settle a specific question. An exhaustive sweep of
+# every reachable plan -- Fpll a multiple of 48 so USB's fixed 48 MHz divides out, Fsys within 57.6,
+# the serializer an exact multiple of the 15 625 Hz line rate so teletext's 444 bits close on every
+# line, and at or under the 28.8 MHz gapless-DMA ceiling -- puts it first of all of them. It produces
+# the SAME 28 MHz serializer and the SAME line geometry as apps/teletext's 14/3/2, so the picture and
+# the waveform are unchanged, but at Fpll 336 the USB clock divides exactly (336/7 = 48) where at
+# Fpll 168 it cannot (168/48 = 3.5). That is the difference between a teletext transmitter with
+# telemetry and one with none.
+#
+# It is listed as untested because the 2026-06 notes say 336 MHz destabilised the chip. That is the
+# only evidence against it, and the same notes said the 168 MHz PLL had never been run -- which this
+# program then scored OK on both standards, on 2026-09-24. One untested assertion from that session
+# has already fallen; this run is to find out about the other.
+28  6  2   28.0M CPU56 TTX+USB
+20  4  2   30.0M CPU60
+16  3  2   32.0M CPU64
+
+# --- untested PLL settings, no USB
+25  6  2   25.0M CPU50 7xNTSC
+26  6  2   26.0M CPU52
+27  6  2   27.0M CPU54
+14  3  2   28.0M CPU56 TTX
+29  6  2   29.0M CPU58
+
+# --- known to crash the CPU (288/4): last, to prove the watchdog recovers
+24  4  2   36.0M CPU72 CRASHER

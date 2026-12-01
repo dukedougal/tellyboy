@@ -1,0 +1,19 @@
+# apps/box320 — the clock plans this app shows the 320x200 box at, one per line.
+#
+# THE ONE SOURCE. tools/ch559_video_timing.c --table reads this file and writes
+# build/box320/generated/ch559_rate_table.h: the clock plan AND the geometry of BOTH standards
+# derived for it, so the firmware cannot run one clock while drawing another's line.
+#
+# Columns:  pll_mult  sys_div  led_div   [label]
+#   Fpll = 12 MHz (internal RC) x pll_mult        (datasheet: recommended 24..350 MHz)
+#   Fsys = Fpll / sys_div                          (datasheet maximum 56 MHz)
+#   bit rate = Fsys / led_div                      (led_div >= 2; 1 halts the LED engine, measured)
+#
+# These three were picked from the apps/clocktest sweep as the widest usable pictures: their
+# active windows (NTSC/PAL pixels, 4 bits per pixel) all comfortably contain 320 columns —
+#   28.8 MHz  378 / 372      27.0 MHz  356 / 350      29.0 MHz  380 / 376
+# so the same 320x200 image can be compared across clocks with nothing else changed.
+
+24  5  2   28.8M CPU58
+27  6  2   27.0M CPU54
+29  6  2   29.0M CPU58

@@ -1,0 +1,17 @@
+# apps/grayscaletest — the two clock plans this demo runs, both at Fsys 57.6 MHz.
+#
+# THE ONE SOURCE. tools/ch559_video_timing.c --table reads this file and writes the geometry of
+# BOTH standards for each plan into build/grayscaletest/generated/ch559_rate_table.h.
+#
+# Columns:  pll_mult  sys_div  led_div   [label]
+#   Fpll = 12 MHz x pll_mult,  Fsys = Fpll / sys_div,  bit rate = Fsys / led_div
+#
+#   28.8 MHz : Fpll 288 (the only PLL proven on this board), Fsys 57.6, active 378 px NTSC / 372 PAL
+#   29.0 MHz : Fpll 348, Fsys 58.0,                          active 380 px NTSC / 376 PAL
+#
+# Both leave room for a 320-pixel picture with a black border either side, and at both the four-bit
+# level patterns repeat at a quarter of the bit clock — 7.2 and 7.25 MHz — well clear of NTSC's
+# 4.2 MHz luma band and PAL's 5.5, so a level reads as a shade rather than as texture.
+
+24  5  2   28.8M CPU58
+29  6  2   29.0M CPU58

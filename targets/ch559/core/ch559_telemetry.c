@@ -1,0 +1,237 @@
+/*
+ * ch559_telemetry.c — the USB device that carries numbers off this part. Why, in the header.
+ *
+ * PROVENANCE: this is the project's own code. The device stack was written for apps/colorstd, to
+ * report that app's subcarrier servo to the host, and is lifted here unchanged in mechanism and
+ * generalised in one respect only — the packet is opaque, so an app can send whatever it needs.
+ * Nothing in it came from a vendor example; the register names are CH559.h's, which is the
+ * datasheet in machine-readable form.
+ *
+ * WHAT THE HOST SEES: a vendor-specific device, one interface, one bulk IN endpoint. No class, no
+ * driver, no protocol — a host tool claims the interface and reads 64-byte packets.
+ */
+#include "CH559.h"
+#include <stdint.h>
+#include "ch559_isr_dptr.h"
+#include "ch559_system.h"
+#include "ch559_telemetry.h"
+
+#ifndef CH559_TELEMETRY_XRAM
+#error "define CH559_TELEMETRY_XRAM before building this: the USB engine DMAs into the endpoint \
+buffers, so the app's hand-placed memory map decides where they live"
+#endif
+_Static_assert(CH559_TELEMETRY_XRAM + CH559_TELEMETRY_XRAM_BYTES <= CH559_XRAM_BYTES,
+               "the endpoint buffers run off the end of XRAM");
+/* Fusb4x is fixed by the standard, not chosen: ch559_system.h asserts the port's plan gives it. */
+
+/* The USB engine reads and writes these by DMA, so they are placed, not allocated. */
+__xdata __at (CH559_TELEMETRY_XRAM)
+    static uint8_t endpoint0_buffer[CH559_TELEMETRY_ENDPOINT0_SIZE];
+__xdata __at (CH559_TELEMETRY_XRAM + CH559_TELEMETRY_ENDPOINT0_SIZE)
+    static uint8_t endpoint2_buffer[CH559_TELEMETRY_ENDPOINT_SIZE];
+
+/* ---------------------------------------------------------------- descriptors (USB 2.0 §9.6) */
+#define SETUP_PACKET              ((PUSB_SETUP_REQ)endpoint0_buffer)
+#define USB_SPEC_1_10             0x0110u   /* bcdUSB: full speed, no USB 2.0 features used */
+#define DEVICE_RELEASE            0x0100u   /* bcdDevice: this module's first revision */
+#define VENDOR_SUBCLASS           0x80u     /* class is vendor-specific, so these two are ours */
+#define VENDOR_PROTOCOL           0x55u
+#define STRING_INDEX_PRODUCT      2u        /* 0 is the language list, 1 is unused here */
+#define CONFIG_VALUE              1u
+#define CONFIG_ATTR_BUS_POWERED   0x80u     /* bmAttributes bit 7 is reserved and must be set */
+#define CONFIG_MAX_POWER_2MA      0x32u     /* bMaxPower is in 2 mA units: 50 x 2 mA = 100 mA */
+#define ENDPOINT_TYPE_BULK        0x02u     /* bmAttributes: transfer type */
+#define LANGID_ENGLISH_US         0x0409u
+#define PRODUCT_STRING_CHARS      5u        /* "CH559" */
+#define STRING_DESCRIPTOR_HEADER  2u        /* bLength + bDescriptorType */
+#define UTF16_BYTES_PER_CHAR      2u
+#define LE16(value)               (uint8_t)((value) & 0xFFu), (uint8_t)((value) >> 8)
+#define CONFIG_TOTAL_LENGTH       (sizeof(USB_CFG_DESCR) + sizeof(USB_ITF_DESCR) + sizeof(USB_ENDP_DESCR))
+#define SETUP_REQUEST_UNSUPPORTED 0xFFFFu   /* a length sentinel: answer the request with STALL */
+
+static const __code uint8_t device_descriptor[] = {
+    sizeof(USB_DEV_DESCR), USB_DESCR_TYP_DEVICE, LE16(USB_SPEC_1_10),
+    USB_DEV_CLASS_VEN_SPEC, VENDOR_SUBCLASS, VENDOR_PROTOCOL, CH559_TELEMETRY_ENDPOINT0_SIZE,
+    LE16(CH559_TELEMETRY_VENDOR_ID), LE16(CH559_TELEMETRY_PRODUCT_ID), LE16(DEVICE_RELEASE),
+    0 /* no manufacturer string */, STRING_INDEX_PRODUCT, 0 /* no serial */, 1 /* configurations */ };
+static const __code uint8_t configuration_descriptor[] = {
+    sizeof(USB_CFG_DESCR), USB_DESCR_TYP_CONFIG, LE16(CONFIG_TOTAL_LENGTH), 1 /* interfaces */,
+    CONFIG_VALUE, 0 /* no string */, CONFIG_ATTR_BUS_POWERED, CONFIG_MAX_POWER_2MA,
+    sizeof(USB_ITF_DESCR), USB_DESCR_TYP_INTERF, 0 /* interface 0 */, 0 /* alternate */, 1 /* endpoints */,
+    USB_DEV_CLASS_VEN_SPEC, VENDOR_SUBCLASS, VENDOR_PROTOCOL, 0 /* no string */,
+    sizeof(USB_ENDP_DESCR), USB_DESCR_TYP_ENDP, CH559_TELEMETRY_ENDPOINT_ADDRESS, ENDPOINT_TYPE_BULK,
+    LE16(CH559_TELEMETRY_ENDPOINT_SIZE), 0 /* bInterval: ignored for bulk */ };
+static const __code uint8_t language_descriptor[] = {
+    STRING_DESCRIPTOR_HEADER + UTF16_BYTES_PER_CHAR, USB_DESCR_TYP_STRING, LE16(LANGID_ENGLISH_US) };
+static const __code uint8_t product_descriptor[] = {
+    STRING_DESCRIPTOR_HEADER + PRODUCT_STRING_CHARS * UTF16_BYTES_PER_CHAR, USB_DESCR_TYP_STRING,
+    'C',0, 'H',0, '5',0, '5',0, '9',0 };
+_Static_assert(sizeof(device_descriptor) == sizeof(USB_DEV_DESCR), "device descriptor length");
+_Static_assert(sizeof(configuration_descriptor) == CONFIG_TOTAL_LENGTH, "configuration descriptor length");
+_Static_assert(sizeof(product_descriptor)
+               == STRING_DESCRIPTOR_HEADER + PRODUCT_STRING_CHARS * UTF16_BYTES_PER_CHAR,
+               "product string length");
+
+/* ---------------------------------------------------------------- state */
+static volatile __xdata uint8_t endpoint2_busy;    /* a packet is with the host engine */
+static volatile __xdata uint8_t device_configured; /* SET_CONFIGURATION has been seen */
+static __xdata uint8_t  configuration_value;
+static __xdata uint8_t  setup_request;
+static __xdata uint16_t setup_remaining;           /* descriptor bytes still to send */
+static __code uint8_t *__xdata setup_source;
+
+/* ---------------------------------------------------------------- the interrupt
+ * REGISTER BANK 2. The video producer runs on bank 0 and the DMA hand-off on bank 1, and none of
+ * the three saves the others' registers, so this one takes the third. __using RESERVES the bank
+ * as well as selecting it — see SOLVED-PROBLEMS for what a missing reservation looks like.
+ *
+ * It also saves the data pointer, because it runs __xdata copies and can land in the middle of a
+ * picture fill that holds its own pointer in DPTR1. ch559_isr_dptr.h explains why the prologue's
+ * push of DPL and DPH is not that. */
+void ch559_telemetry_isr(void) __interrupt(INT_NO_USB) __using(2)
+{
+    CH559_ISR_SAVE_DPTR();
+    {
+    uint16_t length;
+    uint8_t  index;
+    if(UIF_TRANSFER){
+        uint8_t token = USB_INT_ST & MASK_UIS_TOKEN;
+        switch(token | (USB_INT_ST & MASK_UIS_ENDP)){
+        case UIS_TOKEN_SETUP | 0:
+            UEP0_CTRL = bUEP_R_TOG | bUEP_T_TOG | UEP_R_RES_NAK | UEP_T_RES_NAK;
+            length = 0;
+            setup_remaining = ((uint16_t)SETUP_PACKET->wLengthH << 8) | SETUP_PACKET->wLengthL;
+            setup_request   = SETUP_PACKET->bRequest;
+            if((SETUP_PACKET->bRequestType & USB_REQ_TYP_MASK) == USB_REQ_TYP_STANDARD){
+                switch(setup_request){
+                case USB_GET_DESCRIPTOR:
+                    switch(SETUP_PACKET->wValueH){
+                    case USB_DESCR_TYP_DEVICE:
+                        setup_source = device_descriptor;        length = sizeof(device_descriptor); break;
+                    case USB_DESCR_TYP_CONFIG:
+                        setup_source = configuration_descriptor; length = sizeof(configuration_descriptor); break;
+                    case USB_DESCR_TYP_STRING:
+                        if(SETUP_PACKET->wValueL == 0){
+                            setup_source = language_descriptor;  length = sizeof(language_descriptor);
+                        } else {
+                            setup_source = product_descriptor;   length = sizeof(product_descriptor);
+                        }
+                        break;
+                    default: length = SETUP_REQUEST_UNSUPPORTED; break;
+                    }
+                    if(length != SETUP_REQUEST_UNSUPPORTED){
+                        if(setup_remaining > length) setup_remaining = length;
+                        length = (setup_remaining >= CH559_TELEMETRY_ENDPOINT0_SIZE)
+                               ? CH559_TELEMETRY_ENDPOINT0_SIZE : setup_remaining;
+                        for(index = 0; index < (uint8_t)length; index++)
+                            endpoint0_buffer[index] = setup_source[index];
+                        setup_remaining -= length;
+                        setup_source    += length;
+                    }
+                    break;
+                /* the address takes effect at the status stage, not here */
+                case USB_SET_ADDRESS:       setup_remaining = SETUP_PACKET->wValueL; break;
+                case USB_SET_CONFIGURATION: configuration_value = SETUP_PACKET->wValueL;
+                                            device_configured = (configuration_value != 0u) ? 1u : 0u; break;
+                case USB_GET_CONFIGURATION: endpoint0_buffer[0] = configuration_value; length = 1; break;
+                case USB_GET_STATUS:        endpoint0_buffer[0] = 0; endpoint0_buffer[1] = 0; length = 2; break;
+                case USB_GET_INTERFACE:     endpoint0_buffer[0] = 0; length = 1; break;
+                default:                    length = SETUP_REQUEST_UNSUPPORTED; break;
+                }
+            } else length = SETUP_REQUEST_UNSUPPORTED;
+            if(length == SETUP_REQUEST_UNSUPPORTED){
+                UEP0_CTRL = bUEP_R_TOG | bUEP_T_TOG | UEP_R_RES_STALL | UEP_T_RES_STALL;
+            } else {
+                UEP0_T_LEN = (length <= CH559_TELEMETRY_ENDPOINT0_SIZE) ? (uint8_t)length : 0;
+                UEP0_CTRL = bUEP_R_TOG | bUEP_T_TOG | UEP_R_RES_ACK | UEP_T_RES_ACK;
+            }
+            break;
+        case UIS_TOKEN_IN | 0:
+            if(setup_request == USB_GET_DESCRIPTOR){
+                length = (setup_remaining >= CH559_TELEMETRY_ENDPOINT0_SIZE)
+                       ? CH559_TELEMETRY_ENDPOINT0_SIZE : setup_remaining;
+                for(index = 0; index < (uint8_t)length; index++)
+                    endpoint0_buffer[index] = setup_source[index];
+                setup_remaining -= length;
+                setup_source    += length;
+                UEP0_T_LEN = (uint8_t)length;
+                UEP0_CTRL ^= bUEP_T_TOG;
+            } else if(setup_request == USB_SET_ADDRESS){
+                USB_DEV_AD = (uint8_t)setup_remaining;
+                UEP0_CTRL = UEP_R_RES_ACK | UEP_T_RES_NAK;
+            } else {
+                UEP0_T_LEN = 0;
+                UEP0_CTRL = UEP_R_RES_ACK | UEP_T_RES_NAK;
+            }
+            break;
+        case UIS_TOKEN_OUT | 0:
+            UEP0_CTRL = UEP_R_RES_ACK | UEP_T_RES_NAK;
+            break;
+        case UIS_TOKEN_IN | 2:                       /* the host took the packet */
+            UEP2_CTRL = (UEP2_CTRL & ~MASK_UEP_T_RES) | UEP_T_RES_NAK;
+            UEP2_CTRL ^= bUEP_T_TOG;
+            endpoint2_busy = 0u;
+            break;
+        default: break;
+        }
+        UIF_TRANSFER = 0;
+    } else if(UIF_BUS_RST){
+        UEP0_CTRL  = UEP_R_RES_ACK | UEP_T_RES_NAK;
+        UEP2_CTRL  = UEP_T_RES_NAK;
+        USB_DEV_AD = 0x00;
+        device_configured = 0u;
+        endpoint2_busy    = 0u;
+        UIF_SUSPEND = 0; UIF_TRANSFER = 0; UIF_BUS_RST = 0;
+    } else if(UIF_SUSPEND){
+        UIF_SUSPEND = 0;
+    } else {
+        USB_INT_FG = 0xFFu;                          /* write-1-to-clear every flag */
+    }
+    }
+    CH559_ISR_RESTORE_DPTR();
+}
+
+/* ---------------------------------------------------------------- the interface */
+void ch559_telemetry_init(void)
+{
+    IE_USB = 0;
+    USB_CTRL = 0x00;
+    UEP0_DMA_H = (uint8_t)((uint16_t)endpoint0_buffer >> 8);
+    UEP0_DMA_L = (uint8_t)(uint16_t)endpoint0_buffer;
+    UEP4_1_MOD = 0x00;                               /* endpoints 1 and 4 unused */
+    UEP2_3_MOD = bUEP2_TX_EN;                        /* endpoint 2 transmits; 3 unused */
+    UEP2_DMA_H = (uint8_t)((uint16_t)endpoint2_buffer >> 8);
+    UEP2_DMA_L = (uint8_t)(uint16_t)endpoint2_buffer;
+    USB_DEV_AD = 0x00;
+    UEP0_CTRL  = UEP_R_RES_ACK | UEP_T_RES_NAK;
+    UEP2_CTRL  = UEP_T_RES_NAK;
+    UDEV_CTRL  = bUD_DP_PD_DIS | bUD_DM_PD_DIS;      /* no host pull-downs: this is a device */
+    USB_CTRL   = bUC_DEV_PU_EN | bUC_INT_BUSY | bUC_DMA_EN;
+    UDEV_CTRL |= bUD_PORT_EN;
+    USB_INT_FG = 0xFFu;
+    /* no bUIE_DEV_SOF: nothing here is timed off the frame, and an interrupt every millisecond
+     * is a millisecond of jitter offered to a hard-real-time picture for no return */
+    USB_INT_EN = bUIE_SUSPEND | bUIE_TRANSFER | bUIE_BUS_RST;
+    endpoint2_busy = 0u;
+    device_configured = 0u;
+    IE_USB = 1;
+}
+
+uint8_t ch559_telemetry_ready(void)
+{
+    return device_configured;
+}
+
+/* __reentrant: see the header. Its parameters must not live in the shared overlay, because the
+ * video interrupt's call tree is in there too. */
+uint8_t ch559_telemetry_post(__xdata const uint8_t *packet, uint8_t length) __reentrant
+{
+    uint8_t index;
+    if(!device_configured || endpoint2_busy) return 0u;
+    if(length > CH559_TELEMETRY_ENDPOINT_SIZE) length = CH559_TELEMETRY_ENDPOINT_SIZE;
+    for(index = 0u; index < length; index++) endpoint2_buffer[index] = packet[index];
+    UEP2_T_LEN = length;
+    UEP2_CTRL  = (UEP2_CTRL & ~MASK_UEP_T_RES) | UEP_T_RES_ACK;
+    endpoint2_busy = 1u;
+    return 1u;
+}
