@@ -23,6 +23,46 @@ const PLANNED = {
   "none":    null,   /* the manifest's own note explains why */
 };
 
+/* What each backend's transport needs from the browser. A browser that lacks it is told so, by name,
+ * before anyone plugs a board in: in the banner, on the board's card and in its panel. */
+const CAPABILITY = {
+  webusb:     { name: "WebUSB",                 present: () => "usb" in navigator },
+  webserial:  { name: "Web Serial",             present: () => "serial" in navigator },
+  filesystem: { name: "File System Access",     present: () => typeof window.showDirectoryPicker === "function" },
+};
+
+/* The capability this board needs and this browser lacks, or null when it can flash (or when the page
+ * cannot flash it in any browser, which its card already says). */
+function missingCapability(port) {
+  const be = BACKENDS[port.flasher];
+  if (!be || be.meta.available()) return null;
+  return CAPABILITY[be.meta.transport]?.name || be.meta.transport;
+}
+
+/* The banner: shown when any board on the page needs something this browser does not have. */
+function showBrowserSupport() {
+  const banner = $("#unsupported");
+  if (!window.isSecureContext) {
+    banner.innerHTML = `<strong>This page cannot flash from here.</strong> Browsers offer USB and serial
+      access only to pages opened over HTTPS (or from localhost), and this one was not. Open it from its
+      https:// address.`;
+    banner.hidden = false;
+    return;
+  }
+  const missing = new Map();          /* capability -> boards that need it */
+  for (const port of manifest.ports) {
+    const need = missingCapability(port);
+    if (need) missing.set(need, [...(missing.get(need) || []), port.name]);
+  }
+  if (!missing.size) { banner.hidden = true; return; }
+  const parts = [...missing].map(([need, boards]) => `<strong>${need}</strong>, which ${boards.join(", ")} need${boards.length === 1 ? "s" : ""}`);
+  const all = missing.size === manifest.ports.filter(p => BACKENDS[p.flasher]).length ? "cannot flash any board here" : "cannot flash every board here";
+  banner.innerHTML = `<strong>This browser ${all}.</strong> It does not provide ${parts.join("; ")}.
+    Use a current Chrome, Edge or Opera on a desktop computer. Firefox and Safari do not provide these,
+    and neither does any browser on an iPhone or iPad. You can still browse the boards and programs below.`;
+  banner.hidden = false;
+}
+
 const $ = sel => document.querySelector(sel);
 let manifest = null, selected = null;
 
@@ -55,7 +95,7 @@ function backendState(port) {
   const be = BACKENDS[port.flasher];
   if (port.flasher === "none") return { cls: "no", label: "not flashable from a browser" };
   if (!be)                     return { cls: "planned", label: "backend not written yet" };
-  if (!be.meta.available())    return { cls: "no", label: `${be.meta.label} — unavailable in this browser` };
+  if (!be.meta.available())    return { cls: "no", label: `needs ${missingCapability(port)}, which this browser does not provide` };
   return { cls: "ok", label: be.meta.label };
 }
 
@@ -133,6 +173,14 @@ async function checkArtifact() {
   try {
     const parts = await loadParts(selected, app);
     const total = parts.reduce((n, p) => n + p.data.length, 0);
+    const need = missingCapability(selected);
+    if (need) {
+      state.textContent = `${total.toLocaleString()} bytes ready, but this browser does not provide ${need}, ` +
+                          `so it cannot flash this board. Use a current Chrome, Edge or Opera on a desktop computer.`;
+      state.classList.add("missing");
+      btn.disabled = true;
+      return;
+    }
     state.textContent = `${parts.length} file${parts.length === 1 ? "" : "s"}, ${total.toLocaleString()} bytes ready`;
     state.classList.add("ready");
     btn.disabled = false;
@@ -197,9 +245,6 @@ async function doFlash() {
 
 /* ---- boot ---------------------------------------------------------------------------------- */
 (async function main() {
-  const anyApi = ("serial" in navigator) || ("usb" in navigator);
-  $("#unsupported").hidden = anyApi;
-
   try {
     manifest = await (await fetch("manifest.json")).json();
   } catch {
@@ -217,5 +262,6 @@ async function doFlash() {
   $("#only-flashable").onchange = render;
   $("#panel-close").onclick = () => { $("#panel").hidden = true; };
   $("#flash-btn").onclick = doFlash;
+  showBrowserSupport();
   render();
 })();

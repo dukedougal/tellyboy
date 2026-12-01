@@ -87,10 +87,13 @@ function makeKey(chipId, idChecksum) {
   return { key, base };
 }
 
+/* The reply's first byte is NOT a pass/fail. A CH559 with bootloader 02.40 answers non-zero here, and the
+ * write then succeeds (seen 2026-12-01: this step used to throw "the bootloader refused the key" and the
+ * board was left erased); the command-line tool reads the byte and does not act on it either. Whether the
+ * key was right is answered by the write and verify replies, which are checked. */
 async function sendKey(device, chipId, idChecksum) {
   const { key, base } = makeKey(chipId, idChecksum);
-  const reply = await command(device, CMD.setKey, base);
-  if (reply.payload[0] !== 0) throw new Error("the bootloader refused the key");
+  await command(device, CMD.setKey, base);
   return key;
 }
 

@@ -13,11 +13,9 @@
   <p class="sub">Pick a board, pick an app, plug it in, flash it. No toolchain, no install.</p>
 </header>
 
-<div id="unsupported" class="banner error" hidden>
-  <strong>This browser cannot flash.</strong>
-  WebSerial and WebUSB are Chromium-only — Chrome, Edge or Opera. Firefox and Safari do not
-  implement them and have no stated plan to. You can still browse the catalogue below.
-</div>
+<!-- Filled in by js/app.js (showBrowserSupport) when a board here needs something this browser lacks. -->
+<div id="unsupported" class="banner error" role="alert" hidden></div>
+<noscript><div class="banner error"><strong>This page needs JavaScript</strong> to list and flash boards.</div></noscript>
 
 <main>
   <section id="catalogue">
