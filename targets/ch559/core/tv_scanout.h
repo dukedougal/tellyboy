@@ -1,8 +1,8 @@
 /*
  * tv_scanout.h — the contract of core/source_rows.c, the persistent-row line source on the shared
- * transport (core/tv_ring.c). Carried from apps/maze8bitcolor/tv_scanout.h, the superset of the
- * three copies, so the three programs that draw to it (maze8bit, maze8bitcolor, cyclebench)
- * are unchanged. What changed: the vectors are tv_ring's, the late-line counter is tv_ring's, and a
+ * transport (core/tv_ring.c). Carried from the mono half of the original port's colour maze scanout, the
+ * superset of its copies, so the programs that draw to it (maze8bit, cyclebench) are unchanged. (The
+ * colour half, a rotation pass used only by the colour maze, was removed with that program on 2026-12-02.) What changed: the vectors are tv_ring's, the late-line counter is tv_ring's, and a
  * mono build's map is the transport's seven lines. The original's account follows.
  *
  * tv_scanout — the video display mechanism, and nothing else.
@@ -37,11 +37,6 @@
 #include "tv_line_format.h"       /* TV_BYTES_PER_DMA_WORD */
 #include "ch559_rate_table.h"    /* CH559_RATE_MAX_LINE_DMA_WORDS: the generated clock plan */
 #include "tv_ring.h"              /* the transport, and the vector prototypes main.c must see */
-
-/* colour is the default; the mono programs build with -DTV_COLOUR_ENABLED=0 (sources.mk) */
-#ifndef TV_COLOUR_ENABLED
-#define TV_COLOUR_ENABLED  1
-#endif
 
 /* ---- the picture's shape. A column is one BYTE, which is two 4-bit pixels, so 160 columns is
  *      exactly 320 pixels and a column index is also a byte offset into the line buffer. ---- */
@@ -97,48 +92,12 @@ void tv_field_ended(void);
  * It is a compile-time constant so the app can build its own map on top and _Static_assert that
  * the result still ends below SDCC's region. */
 #define TV_SCANOUT_LINE_BYTES  (CH559_RATE_MAX_LINE_DMA_WORDS * TV_BYTES_PER_DMA_WORD)
-/* Five line templates as in apps/maze8bit, and then the COLOUR OUTPUT LINES. The two picture
- * templates are no longer sent: they hold each row as colour bytes at subcarrier phase zero, and
- * every scanline is copied from one of them into an output line with each byte rotated to that
- * line's phase. An output line must survive until the DMA has finished sending it, and the
- * producer is at most TV_PRODUCER_LINES_AHEAD lines ahead of the one being sent, so
- * TV_PRODUCER_LINES_AHEAD + 1 output lines are enough and are all the XRAM has room for. */
+/* The lines are the transport's three templates and four slots; the two picture rows are slots 0 and
+ * 1 and the other two slots go unused (460 bytes more than the original's five lines: plan, question
+ * Q8). TV_FIXED_TEMPLATE_COUNT: the three templates and the two picture rows. */
 #define TV_FIXED_TEMPLATE_COUNT   5u
-#define TV_PRODUCER_LINES_AHEAD   2u
-#define TV_COLOUR_OUT_COUNT       (TV_PRODUCER_LINES_AHEAD + 1u)
-#define TV_TEMPLATE_COUNT         (TV_FIXED_TEMPLATE_COUNT + TV_COLOUR_OUT_COUNT)
-/* the USB endpoint buffers of colour_clock.c: the USB engine DMAs into them, so they are
- * hand-placed at an even address like the lines */
-#define TV_XRAM_USB_BASE          (TV_TEMPLATE_COUNT * TV_SCANOUT_LINE_BYTES)
-#define TV_XRAM_USB_BYTES         48u     /* a 16-byte control endpoint and a 32-byte telemetry one */
-#if TV_COLOUR_ENABLED
-#define TV_XRAM_APP_BASE          (TV_XRAM_USB_BASE + TV_XRAM_USB_BYTES)
-#else
-/* mono: the transport's three templates and four slots; the two picture rows are slots 0 and 1 and
- * the other two slots go unused (460 bytes more than the original's five lines: plan, question Q8) */
+#define TV_TEMPLATE_COUNT         (3u + TV_RING_DEPTH)
 #define TV_XRAM_APP_BASE          TV_RING_XRAM_BYTES
-#endif
-
-/* ---- COLOUR. One byte of the line is one subcarrier cycle to within 0.6 % at this clock plan
- *      (28.8 MHz against 8 x 3.579545 MHz), so a colour is a byte: the position of its run of
- *      ones is the hue and the length of the run is the brightness. Phase is counted in units of
- *      1/65536 of a cycle. The main program (colour_clock.c) measures the clock against the USB
- *      frame and writes the next aim into tv_colour_next_*; tv_colour_aim_commit() hands it to
- *      the producer with the producer interrupt held off, which is the one hand-over between the
- *      two. ---- */
-#define TV_PHASE_BITS             16u
-#define TV_ROTATION_BITS          3u      /* a byte has eight rotations: 45 degrees of hue each */
-extern __xdata uint16_t tv_colour_next_line_phase_step;   /* subcarrier phase advance over one line */
-extern __xdata uint16_t tv_colour_next_burst_phase;       /* phase at the first burst bit, line phase 0 */
-extern __xdata uint16_t tv_colour_next_picture_phase;     /* phase at the first picture bit, line phase 0 */
-extern __xdata uint8_t  tv_colour_next_period_whole;      /* columns per one-bit fall of the rotation: */
-extern __xdata uint8_t  tv_colour_next_period_fraction;   /* whole part, and 256ths */
-void tv_colour_aim_commit(void);
-/* the geometry of the standard in force, for the aim's arithmetic */
-extern __xdata uint16_t tv_colour_line_bits, tv_colour_field_lines;
-extern __xdata uint16_t tv_colour_burst_first_bit, tv_colour_picture_first_bit;
-extern __xdata uint32_t tv_colour_subcarrier_hz, tv_colour_system_clock_hz;
-extern __xdata uint8_t  tv_colour_led_divisor;
 
 /* ---- THE INTERRUPT VECTORS: SDCC emits an interrupt vector only when the handler's prototype is
  *      visible in the translation unit that contains main(). Without them the build succeeds, the

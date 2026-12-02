@@ -137,7 +137,6 @@ static __xdata uint8_t  bank_pending;
  * One pass, left to right, as runs through the second data pointer: opcode 0xA5 stores and
  * increments it in one byte and one cycle. The line is written exactly once and the cursor never
  * goes backwards, which is what removes the clear and the read-modify-writes together. */
-#define OPCODE_MOVX_AT_DPTR1_A_INC_DPTR1  0xA5
 /* THE RUN IS UNROLLED FOUR WAYS. One store and one loop branch a byte is three cycles a byte, and
  * a line is 160 of them: 480 cycles of a 912-cycle scanline spent on the branch as much as the
  * store. Four stores to a branch takes it to about one and a half. The caller splits the count

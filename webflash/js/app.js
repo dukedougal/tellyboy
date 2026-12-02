@@ -187,10 +187,25 @@ function programRow(port, app) {
       el("h3", { text: app.title || app.name }),
       el("span", { class: "name", text: app.kind === "shared" ? `${app.name} · portable` : app.name }),
       app.description ? el("p", { class: "description", text: app.description }) : null,
+      app.links?.length ? el("ul", { class: "links" }, ...app.links.map(link =>
+        el("li", {}, el("a", { href: link.url, text: link.text })))) : null,
       el("div", { class: "actions" },
         canFlashHere || app.image_bytes ? button : null,
         app.image_bytes ? el("span", { class: "size", text: kilobytes(app.image_bytes) }) : null,
         download, status, progress, log)));
+}
+
+/* Which pins carry the picture and the sound, and how to find them by counting: the target's WIRING.md
+ * and its drawing of the whole board (wiring.svg), from the manifest. */
+function wiringPanel(port) {
+  const words = el("div", { class: "wiring-words" },
+    el("h3", { text: "Connecting it to the television" }),
+    ...port.wiring.paragraphs.map(text => el("p", { text })));
+  const drawing = port.wiring.image
+    ? el("a", { href: port.wiring.image, class: "wiring-drawing", title: "Open the drawing full size" },
+        el("img", { src: port.wiring.image, alt: `${port.name}: the video, audio and ground pins, as the text beside this describes`, loading: "lazy" }))
+    : null;
+  return el("div", { class: "wiring" }, drawing, words);
 }
 
 function boardSection(port) {
@@ -206,7 +221,8 @@ function boardSection(port) {
       port.mcu !== port.name ? el("span", { class: "mcu", text: port.mcu }) : null,
       el("h2", { id: `${boardId(port)}-name`, text: port.name }),
       port.summary ? el("p", { class: "summary", text: port.summary }) : null,
-      how));
+      how,
+      port.wiring ? wiringPanel(port) : null));
 
   const groups = port.groups?.length ? port.groups : [null];
   for (const group of groups) {

@@ -35,6 +35,7 @@
 #include "CH559.h"                /* INT_NO_INT0 / INT_NO_TMR0 for the vectors below */
 #include <stdint.h>
 #include "tv_line_format.h"       /* TV_BYTES_PER_DMA_WORD */
+#include "ch559_opcodes.h"      /* the one-clock store every renderer writes its line with */
 #include "ch559_rate_table.h"     /* the generated clock plans and their derived geometry */
 
 /* ---- the rate table, as data. Derived by tools/ch559_video_timing.c from the shared spec, so an
@@ -85,15 +86,26 @@ extern __code const tv_ring_rate_t tv_ring_rates[CH559_RATE_COUNT];
 void tv_ring_configure(uint16_t picture_lines, uint8_t picture_bytes);
 /* pin, timer, interrupt priorities. Once, before any standard. */
 void tv_ring_init(void);
-/* clock plan + standard: programs the PLL, rebuilds the templates and slots, restarts the scan. */
+/* clock plan + standard: programs the PLL, rebuilds the templates and slots, restarts the scan.
+ * The two video interrupts are held off while it works and enabled as it returns; the stream stops
+ * for the rebuild. */
 void tv_ring_start(uint8_t rate_index, uint8_t standard);
+#ifdef TV_RING_REBAND
+/* TV_RING_REBAND (an option, as the hooks below: a program that does not define it carries none of
+ * this). The band last asked for with tv_ring_configure (its height; the width stays), at the standard
+ * running, WITHOUT stopping the stream. Call with the producer held off (ET0 = 0). Returns 1 when the
+ * band has moved, 0 when the field is not yet past both bands (try again: it comes once a field).
+ * The slots are not rebuilt: what the old band's lines left in them is the caller's to clear. */
+uint8_t tv_ring_reband(void);
+#endif
 
 /* ---- what the module tells the app ---- */
 extern __data   uint8_t  tv_ring_picture_bytes;      /* width GRANTED, after clamping */
 extern __data   uint8_t  tv_ring_picture_start_byte; /* where it sits in a line buffer */
 extern __xdata  uint16_t tv_ring_picture_lines;      /* height granted */
 extern __xdata  uint16_t tv_ring_ticks_per_second;   /* Timer0 ticks: the wall clock at this plan */
-extern volatile __xdata uint16_t tv_ring_ticks;      /* free-running, Fsys/12/256 */
+extern volatile __xdata uint16_t tv_ring_ticks;      /* free-running, Fsys/12/256 (not with
+                                                         TV_RING_STANDS_ASIDE_FOR_AUDIO: see the vectors, below) */
 extern volatile __xdata uint16_t tv_ring_fields;     /* fields since the last start */
 extern volatile __xdata uint16_t tv_ring_late_lines; /* producer missed a line; should stay zero */
 

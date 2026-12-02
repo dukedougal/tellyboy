@@ -193,7 +193,6 @@ _Static_assert(PLASMA_PAGE_HIGH_FOR_ASSEMBLER == (PLASMA_PAGE_XRAM >> 8), "the p
  * The output pointer is DPTR1 and never reloaded — opcode 0xA5 is MOVX @DPTR1,A followed by
  * INC DPTR1, one byte and one cycle, and it addresses the second data pointer implicitly whatever
  * DPS holds. So DPTR0 can stay parked on the table page for the whole line. */
-#define OPCODE_MOVX_AT_DPTR1_A_INC_DPTR1  0xA5
 static void plasma_line_fill(void)
 {
     __asm
@@ -264,13 +263,18 @@ static void report_build(void)
 
 /* ================================================================== main */
 /* the next shape in the list, which is what keeps the picture from settling */
+/* The five steps are one shape, read by the producer on every line: they change with it held off, so
+ * no line is drawn from part of one shape and part of the next. */
 static void apply_shape(void)
 {
+    uint8_t render_enabled = ET0;
+    ET0 = 0;
     step_a        = plasma_shape[shape_index][0];
     step_a_line   = plasma_shape[shape_index][1];
     step_b        = plasma_shape[shape_index][2];
     step_b_line   = plasma_shape[shape_index][3];
     step_row_line = plasma_shape[shape_index][4];
+    ET0 = render_enabled;
 }
 
 static void apply_standard(void)

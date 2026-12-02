@@ -1,6 +1,6 @@
 /* pre-recorded SPEECH in FLASH (macOS 'say'), 8-bit unsigned, 7812.5 Hz, mono. Generated (the
- * generator is not in this tree). Played by core/ch559_audio_sd.c, whose bit clock holds each
- * sample for AUDIO_BITS_PER_SAMPLE bits: 7812.5 Hz at 1 Mbit/s. */
+ * generator is not in this tree). Played by core/ch559_audio_sd.c at 7792.2 Hz since 2026-12-02 (UART1,
+ * core/ch559_audio_sd.h): 0.26 % slow, inaudible in speech. */
 #define AU_NSAMP 38051
 static __code const unsigned char au_speech[AU_NSAMP] = {
   128,128,128,128,127,128,127,127,127,127,127,127,128,128,127,127,

@@ -2,7 +2,8 @@
  * tv.h — reusable CH559 "TV engine": 1-bit composite video + text mode + audio,
  *        NTSC/PAL, and a PROG-button setup menu.
  *
- * An app provides apps/<name>/main.c and links the whole of core/.  The engine owns
+ * An app provides apps/<name>/main.c and links this engine with the transport and what else its
+ * sources.mk names (core/tv_ring.c, core/ch559_audio_sd.c, ...).  The engine owns
  * all the timing-critical machinery (DMA scanout, render ISR, audio ISR); the app
  * drives it through the API below and (for graphics) implements app_scanline().
  *
@@ -61,13 +62,13 @@ void     tv_puts(__code const char *s);
 void     tv_put_at(uint8_t row, uint8_t col, __code const char *s);  /* no cursor move; clipped to the screen */
 void     tv_box(void);               /* draw a frame around the 32x24 screen            */
 #ifndef TV_IMPL   /* the engine TU owns the __at-located definition; apps see this extern */
-extern __xdata unsigned char textbuf[TV_COLS*TV_ROWS];  /* raw cell buffer: textbuf[row*TV_COLS+col] */
+extern __xdata unsigned char textbuf[TV_COLS*TV_ROWS];
+  /* raw cell buffer: textbuf[row*TV_COLS+col] */
 #endif
-
 /* ---- audio ---- */
 void     tv_audio(uint8_t on);                                   /* enable/mute          */
 void     tv_play(__code const unsigned char *samples, uint16_t n); /* loop n 8-bit unsigned samples, 128 = silence, at
-                                                                    AUDIO_BIT_HZ / AUDIO_BITS_PER_SAMPLE (7812.5 Hz) */
+                                                                    AUDIO_SAMPLE_RATE_X10 / 10 (7792.2 Hz) */
 uint8_t  tv_audio_late(void);        /* audio refills that missed their deadline (counts, wraps at 256) */
 
 /* ---- setup menu (PROG button) ---- */

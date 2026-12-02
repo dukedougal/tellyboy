@@ -1,5 +1,8 @@
 /*
- * apps/solids — a shaded cube, then a shaded torus, each for ten seconds, over and over.
+ * apps/torusmesh — a wireframe torus, turning, with the standard on the screen (NTSC or PAL) named
+ * in its top left corner. (It began as apps/solids, a shaded cube and then a shaded torus; the
+ * account below of the two solids is that program's, kept for its reasoning. What this file draws
+ * now is the wire mesh described at "A WIRE MESH", and the cube is gone.)
  *
  * THE SIXTH PROGRAM ON core/tv_ring. It supplies tv_ring_render() and nothing else; the clock, the
  * sync, the field structure and the slot ring are the module's.
@@ -371,7 +374,6 @@ static __xdata uint8_t bank_pending;
  *
  * Opcode 0xA5 is MOVX @DPTR1,A followed by INC DPTR1: one byte, one cycle, and it addresses the
  * second data pointer implicitly whatever DPS holds. */
-#define OPCODE_MOVX_AT_DPTR1_A_INC_DPTR1  0xA5
 /* the assembler will not take C integer suffixes, so the shape of the run is written plainly and
  * held to the picture width by an assertion */
 #define CLEAR_UNROLL_FOR_ASSEMBLER   8
@@ -772,7 +774,10 @@ static void render_torus_line(void)
         draw_wire_base = draw_bank ? TORUS_WIRE_MAX : 0u;
     }
 
-    /* THE WHOLE LINE, FOR NOW. Clearing only TORUS_CLEAR_FIRST_BYTE..TORUS_CLEAR_LAST_BYTE is
+    /* BYTES 0 TO TORUS_CLEAR_END - 1 (120 of the line's 160), which is the label's corner and the
+     * mesh's window in one span; the bytes to its right are never written, so they stay the blank
+     * level the slot was built with. The account below is of why the span was widened from the
+     * window alone. Clearing only TORUS_CLEAR_FIRST_BYTE..TORUS_CLEAR_LAST_BYTE is
      * sound on the geometry — the projection was checked against 4,472 poses and never leaves
      * pixels 91..227, which is bytes 45..113 — and it is worth 1.66 late lines a field. But the
      * screen grew solid bright bands at exactly the window edges, which means something IS writing

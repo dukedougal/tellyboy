@@ -10,7 +10,7 @@ What it prints, each from the build products of one program:
       prototype is visible in the file defining main(), and without one the handler never runs.
   (b) every overlay (OSEG) byte owned by a function reachable from an interrupt, with the main-path
       symbols that share its address. SDCC's overlay assumes no two functions sharing bytes are
-      ever active at once, which an interrupt breaks (docs/SOLVED-PROBLEMS/
+      ever active at once, which an interrupt breaks (doc/SOLVED-PROBLEMS/
       a-parameter-in-sdccs-overlay-is-shared-with-the-interrupt.md).
   (c) every SDCC library routine called from an interrupt-reachable function: its arguments live
       in that same shared overlay.

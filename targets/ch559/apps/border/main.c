@@ -45,7 +45,6 @@
 /* ---- writing a line. Same technique as apps/triangle and apps/textstress: this part has a second
  * data pointer and opcode 0xA5 stores through it and increments it in one byte and one cycle, so a
  * run of identical bytes costs two instructions each and no address arithmetic at all. ---- */
-#define OPCODE_MOVX_AT_DPTR1_A_INC_DPTR1  0xA5
 static __data uint8_t fill_value, fill_count;
 
 static void fill_target_set(void)

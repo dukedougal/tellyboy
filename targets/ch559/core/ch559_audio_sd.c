@@ -1,32 +1,27 @@
 /*
- * ch559_audio_sd.c — the 1-bit sigma-delta audio stream on SPI0 MOSI (P1.5). See ch559_audio_sd.h
- * for the design, the hand-over and why SPI0.
+ * ch559_audio_sd.c — the 1-bit sigma-delta audio stream out of UART1 (TXD1, P4.4). See ch559_audio_sd.h
+ * for the design, the hand-over and why UART1.
  *
- * Both interrupts are written whole in assembly. The feed runs once per SPI byte (125 000 times a
- * second at 1 Mbit/s) at the video reload's priority, so every cycle in it is paid 125 000 times and
- * can delay a line reload; it saves nothing but PSW and touches neither A nor DPTR.
+ * Both interrupts are written whole in assembly. The feed runs once per AUDIO_FEED_CHUNK_BYTES (42,857
+ * times a second) at the video reload's priority, so every cycle in it delays a line reload; it saves
+ * nothing but PSW and touches neither A nor DPTR.
  */
 #include "CH559.h"
 #include <stdint.h>
 #include "ch559_system.h"
 #include "ch559_audio_sd.h"
 
-/* The sample rate is unchanged from the Timer1 clock this replaces: Fsys / 12 (the standard timer
- * clock) / 256 (an 8-bit auto-reload span) / 2 (the old ISR advanced every second tick). */
-#define OLD_TIMER_CLOCK_DIVISOR   12UL
-#define OLD_TIMER_SPAN            256UL
-#define OLD_TICKS_PER_SAMPLE      2UL
-_Static_assert((unsigned long)AUDIO_SPI_CLOCK_DIVISOR * AUDIO_BITS_PER_SAMPLE ==
-               OLD_TIMER_CLOCK_DIVISOR * OLD_TIMER_SPAN * OLD_TICKS_PER_SAMPLE,
-               "the bit clock no longer plays the sample tables at the rate they were recorded for");
-_Static_assert(AUDIO_SPI_CLOCK_DIVISOR >= 2 && AUDIO_SPI_CLOCK_DIVISOR <= 255,
-               "SPI0_CK_SE is 8 bits, and the SPI clock is at most Fsys/2 (datasheet §14.1)");
-_Static_assert(AUDIO_BITS_PER_SAMPLE % AUDIO_BITS_PER_BYTE == 0, "a sample is a whole number of SPI bytes");
+_Static_assert(AUDIO_FEED_CHUNK_BYTES == 2, "the feed's copy is written out for two bytes");
+_Static_assert(AUDIO_HALF_BYTES % AUDIO_FEED_CHUNK_BYTES == 0 && AUDIO_FEED_CHUNKS_PER_HALF <= 255,
+               "a half is a whole number of chunks, counted in one register (DJNZ)");
+_Static_assert(AUDIO_FEED_CHUNK_BYTES <= AUDIO_UART1_FIFO_BYTES, "a chunk fits the FIFO");
+_Static_assert(AUDIO_UART1_DIVISOR >= 1 && AUDIO_UART1_DIVISOR <= 255 && AUDIO_UART1_PRESCALER >= 1 && AUDIO_UART1_PRESCALER <= 127,
+               "SER1_DLL is 8 bits (SER1_DLM 0) and SER1_DIV 7");
 _Static_assert(AUDIO_HALF_BYTES >= 1 && AUDIO_HALF_BYTES <= 255, "the feed counts a half in one byte register (DJNZ)");
-_Static_assert(AUDIO_BYTES_PER_SAMPLE <= 255 && AUDIO_SAMPLES_PER_HALF <= 255, "the modulator counts these in byte registers");
-_Static_assert(AUDIO_SAMPLES_PER_HALF == 1, "the modulator skips one sample for each half it missed");
+_Static_assert(AUDIO_BYTES_PER_SAMPLE <= 255, "the modulator counts these in a byte");
+_Static_assert(AUDIO_SKIP_MASK * AUDIO_HALF_BYTES <= 255, "the skip count is one byte (MUL AB's low byte)");
 _Static_assert(AUDIO_FEED_BANK != AUDIO_MODULATOR_BANK && AUDIO_FEED_BANK != 0 && AUDIO_MODULATOR_BANK != 0,
-               "each audio interrupt needs a bank of its own, away from the main program's bank 0");
+               "the audio interrupts need banks other than the main program's bank 0, and not the same one");
 /* The assembly spells the pointer-select bit as DPS (CH559.h) and B's bit 7 as b.7. */
 
 /* ---- the ring and the shared words (asm-referenced: internal RAM) ---- */
@@ -35,9 +30,19 @@ __data uint8_t  audio_halves_played;     /* written only by the feed */
 __data uint8_t  audio_halves_filled;     /* written only by the modulator */
 __data uint8_t  audio_late;              /* written only by the modulator: halves it missed */
 __data uint8_t  audio_integrator;        /* the modulator's state, carried across halves */
+__data uint8_t  audio_current_sample;    /* the modulator's: the sample being played, held across halves */
+__data uint8_t  audio_bytes_left;        /* the modulator's: bytes of it still to send (0 = fetch the next) */
 __data uint8_t  audio_enabled;           /* written only by the main program */
 /* the sample source: written by the main program only with the modulator held off (ET1 = 0) */
 __data uint16_t audio_sample_ptr, audio_samples_left, audio_sample_base, audio_sample_count;
+/* the stream (ch559_audio_sd.h): one byte each, each with one writer */
+__data uint8_t  audio_stream_page;           /* the ring's page; written by the main program with ET1 = 0 */
+__bit           audio_streaming;             /* the source is the stream; likewise */
+volatile __data uint8_t audio_stream_write;  /* written only by the main program */
+volatile __data uint8_t audio_stream_read;   /* written only by the modulator */
+__data uint8_t  audio_stream_underruns_count;   /* written only by the modulator */
+_Static_assert(AUDIO_STREAM_RING_SAMPLES == 256u && AUDIO_STREAM_PAGE_BYTES == 256u,
+               "the stream indices are bytes that wrap with the ring, and the ring is one XRAM page");
 /* Set by a Timer0 handler that returned early because the modulator was pending (the two share a
  * priority, so the modulator cannot start until it returns); the modulator clears it and pends
  * Timer0 again as it leaves, so that handler carries on at once and not at its next tick. */
@@ -45,20 +50,26 @@ __bit audio_sd_timer0_stood_aside;
 
 static __code const unsigned char audio_silence[1] = { AUDIO_SILENCE_LEVEL };
 
-/* ============================================================ FEED (SPI0, high priority) */
-void audio_sd_feed_isr(void) __interrupt(INT_NO_SPI0) __using(AUDIO_FEED_BANK) __naked {
+/* ============================================================ FEED (UART1, high priority)
+ * The transmit FIFO has emptied: the shifter is sending its last byte, 10 slots (11.7 us) to refill it
+ * before the line would idle. It takes the next chunk of the ring, top down (writing SER1_THR also
+ * clears the interrupt); at the end of a half it counts it played and pends the modulator. */
+void audio_sd_feed_isr(void) __interrupt(INT_NO_UART1) __using(AUDIO_FEED_BANK) __naked {
     __asm
         push  psw
         mov   psw, #(AUDIO_FEED_BANK << PSW_BANK_SHIFT)
-        mov   _SPI0_DATA, @r0                 ; next byte; the write clears S0_IF_BYTE (bS0_AUTO_IF)
-        dec   r0                              ; the ring is read from its top down
-        djnz  r7, 00099$
+        ; R1 and R5 only: the rest of this bank is scratch for the video reload (ch559_audio_sd.h)
+        mov   _SER1_FIFO, @r1                 ; SER1_THR (a C alias of SER1_FIFO, 9Ah)
+        dec   r1
+        mov   _SER1_FIFO, @r1
+        dec   r1
+        djnz  r5, 00099$
         ; end of a half: count it, pend the modulator, wrap at the bottom of the ring
-        mov   r7, #AUDIO_HALF_BYTES
+        mov   r5, #AUDIO_FEED_CHUNKS_PER_HALF
         inc   _audio_halves_played
         setb  _TF1
-        cjne  r0, #(_audio_ring - 1), 00099$
-        mov   r0, #(_audio_ring + AUDIO_RING_BYTES - 1)
+        cjne  r1, #(_audio_ring - 1), 00099$
+        mov   r1, #(_audio_ring + AUDIO_RING_BYTES - 1)
     00099$:
         pop   psw
         reti
@@ -67,7 +78,7 @@ void audio_sd_feed_isr(void) __interrupt(INT_NO_SPI0) __using(AUDIO_FEED_BANK) _
 
 /* ============================================================ MODULATOR (Timer1 vector, low priority)
  * First-order sigma-delta in carry form: integrator += sample; the carry out is the bit. The
- * integrator's remainder is the error fed back. MSB first, matching SPI0 (bS0_BIT_ORDER = 0). */
+ * integrator's remainder is the error fed back. LSB first, as a UART sends: the first bit made goes in bit 0. */
 void audio_sd_modulator_isr(void) __interrupt(INT_NO_TMR1) __using(AUDIO_MODULATOR_BANK) __naked {
     __asm
         push  psw
@@ -84,8 +95,8 @@ void audio_sd_modulator_isr(void) __interrupt(INT_NO_TMR1) __using(AUDIO_MODULAT
         clr   c
         subb  a, _audio_halves_filled
         dec   a
-        ; R4: the halves missed, which are samples the pin has already spent time on. They are
-        ; skipped below, so a late refill costs a click and not the speed of the clip.
+        ; R4: the halves missed: sample time the pin has already spent. Their bytes are skipped
+        ; below, so a late refill costs a click and not the speed of the clip.
         anl   a, #AUDIO_SKIP_MASK
         mov   r4, a
         jz    00010$
@@ -95,70 +106,58 @@ void audio_sd_modulator_isr(void) __interrupt(INT_NO_TMR1) __using(AUDIO_MODULAT
         mov   _audio_halves_filled, _audio_halves_played
         ; the half the feed is NOT reading: the upper half while the feed is in the lower, else the lower
         mov   r0, #(_audio_ring + AUDIO_HALF_BYTES - 1)
-        mov   a, AUDIO_FEED_R0_ADDRESS
+        mov   a, AUDIO_FEED_POINTER_ADDRESS
         clr   c
         subb  a, #(_audio_ring + AUDIO_HALF_BYTES)
         jnc   00020$
         mov   r0, #(_audio_ring + AUDIO_RING_BYTES - 1)
     00020$:
-        mov   r6, #AUDIO_SAMPLES_PER_HALF
-    00030$:
-        ; the next sample, or silence while muted (the position then holds)
-        mov   r7, #AUDIO_SILENCE_LEVEL
-        mov   a, _audio_enabled
-        jz    00040$
-    00032$:
-        mov   dpl, _audio_sample_ptr
-        mov   dph, (_audio_sample_ptr + 1)
-        clr   a
-        movc  a, @a+dptr
-        mov   r7, a
-        inc   dptr
-        mov   _audio_sample_ptr, dpl
-        mov   (_audio_sample_ptr + 1), dph
-        mov   a, _audio_samples_left
-        jnz   00035$
-        dec   (_audio_samples_left + 1)
-    00035$:
-        dec   _audio_samples_left
-        mov   a, _audio_samples_left
-        orl   a, (_audio_samples_left + 1)
-        jnz   00038$
-        mov   _audio_sample_ptr, _audio_sample_base
-        mov   (_audio_sample_ptr + 1), (_audio_sample_base + 1)
-        mov   _audio_samples_left, _audio_sample_count
-        mov   (_audio_samples_left + 1), (_audio_sample_count + 1)
-    00038$:
-        ; one more sample for each half that was missed: the last one fetched is the one played
+        ; skip the bytes of the missed halves: R6 = halves x AUDIO_HALF_BYTES
         mov   a, r4
         jz    00040$
-        dec   r4
-        sjmp  00032$
+        mov   b, #AUDIO_HALF_BYTES
+        mul   ab
+        mov   r6, a
+    00030$:
+        mov   a, _audio_bytes_left
+        jnz   00032$
+        lcall 00070$
+    00032$:
+        dec   _audio_bytes_left
+        djnz  r6, 00030$
     00040$:
-        mov   r5, #AUDIO_BYTES_PER_SAMPLE
-        mov   a, _audio_integrator
+        ; this half: AUDIO_HALF_BYTES bytes, a new sample whenever the last one is used up
+        mov   r5, #AUDIO_HALF_BYTES
+        mov   r3, _audio_integrator
     00050$:
+        mov   a, _audio_bytes_left
+        jnz   00052$
+        lcall 00070$
+    00052$:
+        dec   _audio_bytes_left
+        mov   r7, _audio_current_sample
+        mov   a, r3
         add   a, r7
-        mov   b.7, c
-        add   a, r7
-        mov   b.6, c
-        add   a, r7
-        mov   b.5, c
-        add   a, r7
-        mov   b.4, c
-        add   a, r7
-        mov   b.3, c
-        add   a, r7
-        mov   b.2, c
+        mov   b.0, c
         add   a, r7
         mov   b.1, c
         add   a, r7
-        mov   b.0, c
+        mov   b.2, c
+        add   a, r7
+        mov   b.3, c
+        add   a, r7
+        mov   b.4, c
+        add   a, r7
+        mov   b.5, c
+        add   a, r7
+        mov   b.6, c
+        add   a, r7
+        mov   b.7, c
+        mov   r3, a
         mov   @r0, b
         dec   r0
         djnz  r5, 00050$
-        mov   _audio_integrator, a
-        djnz  r6, 00030$
+        mov   _audio_integrator, r3
         ; a Timer0 handler that stood aside for this refill carries on now
         jnb   _audio_sd_timer0_stood_aside, 00060$
         clr   _audio_sd_timer0_stood_aside
@@ -174,6 +173,51 @@ void audio_sd_modulator_isr(void) __interrupt(INT_NO_TMR1) __using(AUDIO_MODULAT
         pop   acc
         pop   psw
         reti
+
+        ; ---- fetch: the next sample into audio_current_sample, or silence while muted (the position
+        ; then holds), and AUDIO_BYTES_PER_SAMPLE bytes of it to send. Uses A and DPTR0 (saved above).
+    00070$:
+        mov   _audio_current_sample, #AUDIO_SILENCE_LEVEL
+        mov   _audio_bytes_left, #AUDIO_BYTES_PER_SAMPLE
+        mov   a, _audio_enabled
+        jz    00079$
+        jnb   _audio_streaming, 00071$
+        ; the stream: empty (read == write) plays silence and counts it; else the sample at read
+        mov   a, _audio_stream_read
+        cjne  a, _audio_stream_write, 00072$
+        inc   _audio_stream_underruns_count
+        sjmp  00079$
+    00072$:
+        mov   dpl, a
+        mov   dph, _audio_stream_page
+        movx  a, @dptr
+        mov   _audio_current_sample, a
+        inc   _audio_stream_read                 ; the modulator alone moves it; it wraps with the page
+        sjmp  00079$
+        ; the table in code flash, looped
+    00071$:
+        mov   dpl, _audio_sample_ptr
+        mov   dph, (_audio_sample_ptr + 1)
+        clr   a
+        movc  a, @a+dptr
+        mov   _audio_current_sample, a
+        inc   dptr
+        mov   _audio_sample_ptr, dpl
+        mov   (_audio_sample_ptr + 1), dph
+        mov   a, _audio_samples_left
+        jnz   00075$
+        dec   (_audio_samples_left + 1)
+    00075$:
+        dec   _audio_samples_left
+        mov   a, _audio_samples_left
+        orl   a, (_audio_samples_left + 1)
+        jnz   00079$
+        mov   _audio_sample_ptr, _audio_sample_base
+        mov   (_audio_sample_ptr + 1), (_audio_sample_base + 1)
+        mov   _audio_samples_left, _audio_sample_count
+        mov   (_audio_samples_left + 1), (_audio_sample_count + 1)
+    00079$:
+        ret
     __endasm;
 }
 
@@ -183,38 +227,44 @@ static void set_source(__code const unsigned char *samples, uint16_t count){
     audio_sample_ptr  = (uint16_t)samples; audio_samples_left = count;
 }
 
-/* Bounded: one byte leaves the 1-deep FIFO within one byte time (8 us at 1 Mbit/s). A ceiling. */
-#define SPI_FIFO_WAIT_POLLS  1000u
-
 void audio_sd_init(void){
-    uint8_t i; uint16_t polls;
+    uint8_t i;
     for(i = 0; i < AUDIO_RING_BYTES; i++) audio_ring[i] = AUDIO_SILENCE_BYTE;
     audio_integrator = 0; audio_halves_played = 0; audio_halves_filled = 0; audio_late = 0;
+    audio_current_sample = AUDIO_SILENCE_LEVEL; audio_bytes_left = 0;
     audio_enabled = 1;
     set_source(audio_silence, sizeof(audio_silence));
     __asm
-        mov   AUDIO_FEED_R0_ADDRESS, #(_audio_ring + AUDIO_RING_BYTES - 1)
-        mov   AUDIO_FEED_R7_ADDRESS, #AUDIO_HALF_BYTES
+        mov   AUDIO_FEED_POINTER_ADDRESS, #(_audio_ring + AUDIO_RING_BYTES - 1)
+        mov   AUDIO_FEED_COUNT_ADDRESS, #AUDIO_FEED_CHUNKS_PER_HALF
     __endasm;
 
-    /* the pin: push-pull, 5 mA, output (datasheet §10.2; the same stage the PWM pin had) */
-    PORT_CFG &= (uint8_t)~bP1_OC;
-    PORT_CFG &= (uint8_t)~bP1_DRV;
-    P1_DIR   |= bMOSI;
-    /* SPI0 master, MSB first, transmit only, byte-complete interrupt (§14.2.1, §14.4.1). SCK is not
-     * driven onto P1.7: nothing listens to it. Writing SPI0_CTRL also releases bS0_CLR_ALL (reset 1). */
-    SPI0_CK_SE = AUDIO_SPI_CLOCK_DIVISOR;
-    SPI0_SETUP = bS0_IE_BYTE;
-    SPI0_CTRL  = bS0_MOSI_OE | bS0_AUTO_IF;
+    /* UART1, 8N1, FIFO on, TXD1 on P4.4 (pin mode 001), the "transmit FIFO empty" interrupt only
+     * (datasheet UART1 registers). The divisor latch is open only while it is written. */
+    /* Pin mode 001 means P4.4 only while RS485EN = 0, and RS485EN = bUH1_DISABLE & ~(bXBUS_CS_OE &
+     * ~bXBUS_AL_OE | bALE_CLK_EN) (datasheet UART1 pin modes). UHUB1_CTRL resets with bUH1_DISABLE set, and
+     * a USB SIE reset (bUC_CLR_ALL) puts it back, so the mode silently became 101: TXD1 on HP/HM, P4.4 TNOW
+     * -- no sound on P4.4 (seen twice 2026-12-02, clearing bUH1_DISABLE here did not hold). bALE_CLK_EN
+     * forces RS485EN to 0 whatever the USB does: WCH's EXAM/UART1/UART1_Query.C does exactly this for the
+     * non-RS485 modes ("cannot be omitted"). Its side effect: Fsys/12 on the ALE pin (P5.4, HM of the
+     * USB2 socket, unused by any program that sends sound this way). */
+    XBUS_AUX |= bALE_CLK_EN;
+    P4_DIR |= bTXD1_;                                       /* TXD1 on P4.4 (CH559.h: bTXD1_, the alternate pin) */
+    SER1_LCR = bLCR_DLAB;
+    SER1_DIV = AUDIO_UART1_PRESCALER;
+    SER1_DLM = 0u;
+    SER1_DLL = AUDIO_UART1_DIVISOR;
+    SER1_LCR = bLCR_WORD_SZ1 | bLCR_WORD_SZ0;                /* 8 data bits, 1 stop, no parity */
+    SER1_FCR = bFCR_FIFO_EN | bFCR_T_FIFO_CLR | bFCR_R_FIFO_CLR;
+    SER1_MCR = bMCR_OUT2;                                    /* the interrupt request output */
+    SER1_IER = bIER_THR_EMPTY | bIER_PIN_MOD0;               /* pin mode 001: TXD1 = P4.4 */
 
     /* the modulator: Timer1's vector, low priority, the timer itself never started */
     TR1 = 0; TF1 = 0; PT1 = 0; ET1 = 1;
-    /* prime the shifter and the FIFO with silence, then hand the stream to the feed */
-    SPI0_DATA = AUDIO_SILENCE_BYTE;
-    for(polls = 0; S0_T_FIFO && polls < SPI_FIFO_WAIT_POLLS; polls++) {}
-    SPI0_DATA = AUDIO_SILENCE_BYTE;
-    IP_EX |= bIP_SPI0;
-    IE_SPI0 = 1;
+    /* a FIFO-full of silence (a start, not the steady state); the feed takes over when it empties */
+    for(i = 0; i < AUDIO_UART1_FIFO_BYTES; i++) SER1_THR = AUDIO_SILENCE_BYTE;
+    IP_EX |= bIP_UART1;
+    IE_UART1 = 1;
 }
 
 void audio_sd_enable(uint8_t on){ audio_enabled = on ? 1u : 0u; }
@@ -223,9 +273,31 @@ void audio_sd_play(__code const unsigned char *samples, uint16_t count){
     /* the refill hold: the modulator reads all four words, so it waits while they change */
     uint8_t modulator_enabled = ET1;
     ET1 = 0;
+    audio_streaming = 0;
     if(count == 0u) set_source(audio_silence, sizeof(audio_silence));
     else            set_source(samples, count);
     ET1 = modulator_enabled;
 }
 
 uint8_t audio_sd_late(void){ return audio_late; }
+
+/* ---- the stream ---- */
+#define PAGE_OFFSET_MASK  0xFFu
+uint8_t audio_sd_stream(__xdata uint8_t *ring){
+    uint8_t modulator_enabled;
+    if(((uint16_t)ring & PAGE_OFFSET_MASK) != 0u) return 0u;
+    modulator_enabled = ET1;
+    ET1 = 0;                                     /* the refill hold, as audio_sd_play */
+    audio_stream_page = (uint8_t)((uint16_t)ring >> 8);
+    audio_stream_read = 0u;
+    audio_stream_write = 0u;
+    audio_stream_underruns_count = 0u;
+    audio_streaming = 1;
+    ET1 = modulator_enabled;
+    return 1u;
+}
+/* read is the modulator's; one byte, so it is read whole. The free run ends one short of read. */
+uint8_t audio_sd_stream_room(void){ return (uint8_t)(audio_stream_read - audio_stream_write - 1u); }
+uint8_t audio_sd_stream_write_index(void){ return audio_stream_write; }
+void    audio_sd_stream_commit(uint8_t count){ audio_stream_write = (uint8_t)(audio_stream_write + count); }
+uint8_t audio_sd_stream_underruns(void){ return audio_stream_underruns_count; }

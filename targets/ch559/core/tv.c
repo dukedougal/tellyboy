@@ -11,16 +11,15 @@
  * Decoupled architecture:
  *   - INT0 (LED DMA-end), HIGH priority : scanout reload only (tv_ring_dma_isr, core/tv_ring.c).
  *   - Timer0, LOW priority               : tv_ring's producer; it calls tv_ring_render() below.
- *   - SPI0 audio feed, HIGH priority     : one sigma-delta byte per SPI byte (ch559_audio_sd.c).
+ *   - UART1 audio feed, HIGH priority    : two sigma-delta bytes into UART1's FIFO (ch559_audio_sd.c).
  *   - audio modulator (Timer1 vector), LOW: refills the half of the audio ring the feed is not reading.
  *   - main loop (lowest)                 : app logic + tv_task() (setup menu).
  *
- * Graphics is scanline-only (no framebuffer): in GRAPHICS mode schedule_line calls the
- * app's app_scanline(dst,y) for each active line. Audio loops a caller-supplied flash
- * sample array (tv_play) as a 1-bit stream on P1.5. Model-small.
+ * Graphics is scanline-only (no framebuffer): in GRAPHICS mode tv_ring_render() below calls the
+ * app's app_scanline(dst,y) for each line of the band. Audio loops a caller-supplied flash
+ * sample array (tv_play) as a 1-bit stream on P4.4 (the header pin P44). Model-small.
  *
- * The line format is in tv_line_format.h and the engine's constants in tv_engine_config.h
- * (shared with apps/demo, which carries its own copy of this engine).
+ * The line format is in tv_line_format.h and the engine's constants in tv_engine_config.h.
  */
 #include "CH559.h"
 #include <stdint.h>
@@ -33,6 +32,9 @@
 #include "tv_engine_config.h"
 #include "ch559_audio_sd.h"
 #include "tv_ring.h"
+#ifndef TV_RING_REBAND
+#error "core/tv.c changes mode with tv_ring_reband: build with -DTV_RING_REBAND (the program's sources.mk)"
+#endif
 
 /* core/rates_48mhz.txt is this engine's one clock plan, and ch559_clock_tree.h is where that plan
  * is named for the rest of the port: the two must be the same plan. */
@@ -42,10 +44,12 @@
 CH559_RATE_TABLE(TV_RATE_ROW_IS_CLOCK_TREE)
 _Static_assert(CH559_RATE_COUNT == 1u, "core/tv.c runs one clock plan: rate row 0");
 #define TV_RATE_INDEX  0u
+/* cached_text_row's value for "no row cached": no text row has this number */
+#define TEXT_ROW_NONE_CACHED  0xFFu
+_Static_assert(TV_ROWS < TEXT_ROW_NONE_CACHED, "a text row would be taken for no row cached");
 
 /* CH559 extension opcode, documented in the vendor header core/CH559.h: MOVX @DPTR1,A then
  * INC DPTR1, one cycle. Emitted with .db because the assembler does not know it. */
-#define OPCODE_MOVX_AT_DPTR1_A_INC_DPTR1  0xA5
 
 __xdata __at (XRAM_TEXT_BUFFER)     unsigned char textbuf[TEXT_BUFFER_BYTES];
 /* [font_byte * TEXT_BYTES_PER_CELL + output_byte] -> the pin byte for two pixels of that glyph row */
@@ -60,6 +64,9 @@ __data uint8_t render_dest_high, render_dest_low, render_font_plane_high, render
 __data uint8_t text_expansion_page, text_space_level;
 /* C-only -> xdata */
 __xdata uint8_t cached_text_row, cursor_col, cursor_row, display_mode;
+/* the mode tv_text_mode / tv_graphics_mode ask for; set_video_mode makes it display_mode with the
+ * producer held off. Main path only. */
+__xdata uint8_t requested_display_mode;
 __xdata uint16_t render_dest_addr, render_font_plane_addr, text_image_line;
 __xdata unsigned char *__xdata text_row_source;
 
@@ -78,8 +85,8 @@ static void build_glyph_expansion(void){
     uint16_t font_byte; uint8_t output_byte;
     /* each output byte draws two font pixels: the high nibble the left one */
     for(font_byte=0;font_byte<TV_FONT_PLANE_BYTES;font_byte++) for(output_byte=0;output_byte<TEXT_BYTES_PER_CELL;output_byte++){
-        uint8_t left_pixel_mask  = (uint8_t)(0x80u >> (output_byte*2u));   /* MSB = leftmost pixel */
-        uint8_t right_pixel_mask = (uint8_t)(0x40u >> (output_byte*2u));
+        uint8_t left_pixel_mask  = (uint8_t)(TV_GLYPH_LEFTMOST_PIXEL_MASK >> (output_byte*2u));
+        uint8_t right_pixel_mask = (uint8_t)((TV_GLYPH_LEFTMOST_PIXEL_MASK >> 1) >> (output_byte*2u));
         uint8_t high_nibble=((uint8_t)font_byte&left_pixel_mask) ?(uint8_t)(TV_PIXEL_ON_NIBBLE<<4):(uint8_t)(TV_PIXEL_OFF_NIBBLE<<4);
         uint8_t low_nibble =((uint8_t)font_byte&right_pixel_mask)?(uint8_t)TV_PIXEL_ON_NIBBLE     :(uint8_t)TV_PIXEL_OFF_NIBBLE;
         glyph_expansion[font_byte*TEXT_BYTES_PER_CELL+output_byte]=(uint8_t)(high_nibble|low_nibble);
@@ -126,6 +133,11 @@ void tv_invert(uint8_t on){
 }
 
 /* ============================================== producer: render one text scanline */
+/* nooverlay: this runs in the producer interrupt, and SDCC would otherwise put its parameters in the
+ * overlay bytes the main program's calls use (tools/check_build.py, check b): an interrupt landing
+ * mid-call changed the main program's argument (tv_at's row: text in the wrong place). */
+#pragma save
+#pragma nooverlay
 static void render_text(uint8_t text_row, uint8_t glyph_row){
     render_dest_addr = tv_ring_line_address + TEXT_IMAGE_START_BYTES;
     render_dest_high=(uint8_t)(render_dest_addr>>8); render_dest_low=(uint8_t)render_dest_addr;
@@ -203,6 +215,8 @@ static void render_text(uint8_t text_row, uint8_t glyph_row){
     __endasm;
 }
 
+#pragma restore
+
 /* ===================================================== the line source
  * tv_ring's producer calls this for every picture line, with the slot's address in
  * tv_ring_line_address and the picture line in tv_ring_line. The two branches are the two of the
@@ -217,7 +231,7 @@ void tv_ring_render(void){
 }
 
 /* ============================================================ audio
- * A 1-bit sigma-delta stream on SPI0 MOSI (P1.5): core/ch559_audio_sd.c. */
+ * A 1-bit sigma-delta stream on UART1's TXD1 (P4.4): core/ch559_audio_sd.c. */
 void tv_audio(uint8_t on){ setting_audio_on = on ? 1 : 0; audio_sd_enable(setting_audio_on); }
 void tv_play(__code const unsigned char *samples, uint16_t n){ audio_sd_play(samples, n); }
 uint8_t tv_audio_late(void){ return audio_sd_late(); }
@@ -228,11 +242,16 @@ uint8_t tv_audio_late(void){ return audio_sd_late(); }
  * and 67, which is where this engine put them (its graphics area centred, the text 4 lines inside
  * it). A standard or mode change restarts the stream (tv_ring_start), which also rebuilds every
  * slot as a blank line: that is what restores the borders a graphics line drew over. */
+/* THE MODE CHANGES WITH THE PRODUCER HELD OFF. display_mode used to be written by the caller before
+ * this function reached ET0 = 0, so a producer tick between the two drew lines of the old band with
+ * the new mode's renderer (a graphics line into a text slot, or text into a graphics one) until the
+ * restart replaced them. cached_text_row is the producer's too, and is reset inside the hold. */
 static void set_video_mode(uint8_t pal){
     uint8_t render_enabled = ET0;
+    ET0 = 0;                        /* nor may the producer count a field between the lines below */
+    display_mode = requested_display_mode;
     tv_ring_configure(display_mode == TV_TEXT ? TEXT_IMAGE_LINES : TV_GFX_LINES, TV_ACTN);
-    cached_text_row = 0xFFu;        /* the slots are rebuilt: re-render the text row */
-    ET0 = 0;                        /* the producer may not count a field between the two lines */
+    cached_text_row = TEXT_ROW_NONE_CACHED;   /* the slots are rebuilt: re-render the text row */
     fields_before_restart += tv_ring_fields;
     tv_ring_start(TV_RATE_INDEX, pal ? TV_RING_STANDARD_PAL : TV_RING_STANDARD_NTSC);
     ET0 = render_enabled;
@@ -286,13 +305,50 @@ uint8_t tv_menu_active(void){ return menu_is_open; }
 /* A call for the mode already shown changes nothing on the screen, as before: the old engine only
  * rebuilt its segment table, while a change now restarts the stream, so an unchanged mode does not
  * restart it (text keeps the old call's one visible effect, a fresh copy of the current row). */
+/* TEXT <-> GRAPHICS WITHOUT RESTARTING THE STREAM. A restart stops the picture for the milliseconds
+ * the buffers take to rebuild (a jump on the screen, and until 2026-12-02 a gap in the sound: heard on
+ * demo at its scene changes). The standard and the clock do not change with the mode, so only the
+ * band moves (tv_ring_reband), in the field's last blank lines, and the mode with it in the same
+ * hold; the wait is at most a field. Both bands leave such lines in both standards: */
+#define BAND_END_LINE(first_line, active_lines, band_lines)  ((first_line) + ((active_lines) - (band_lines)) / 2u + (band_lines))
+_Static_assert(BAND_END_LINE(CH559_NTSC_ACTIVE_FIRST_LINE, CH559_NTSC_ACTIVE_LINES, TV_GFX_LINES) + TV_RING_DEPTH < CH559_NTSC_FIELD_LINES
+            && BAND_END_LINE(CH559_PAL_ACTIVE_FIRST_LINE, CH559_PAL_ACTIVE_LINES, TV_GFX_LINES) + TV_RING_DEPTH < CH559_PAL_FIELD_LINES,
+               "no blank lines are left after the graphics band for the mode to change in");
+_Static_assert(TEXT_IMAGE_LINES <= TV_GFX_LINES, "the graphics band is the taller of the two");
+/* A graphics line fills the whole window of its slot; a text line only the text image inside it. The
+ * bytes between are put back to blanking in all four slots. No hold: the band has just moved in the
+ * field's last lines, so no slot is sent again before the next field's picture, 40 lines or more away. */
+static void restore_text_borders(void){
+    uint8_t slot, offset;
+    __xdata unsigned char *line = (__xdata unsigned char *)XRAM_RING;
+    for(slot = 0u; slot < TV_RING_DEPTH; slot++){
+        for(offset = (uint8_t)TV_ACTIVE_START_BYTES; offset < (uint8_t)TEXT_IMAGE_START_BYTES; offset++) line[offset] = (uint8_t)TV_LEVEL_BLANK;
+        for(offset = (uint8_t)TEXT_IMAGE_END_BYTES; offset < (uint8_t)TV_ACTIVE_END_BYTES; offset++)   line[offset] = (uint8_t)TV_LEVEL_BLANK;
+        line += TV_LINE_BUFFER_BYTES;
+    }
+}
+static void change_display_mode(void){
+    uint8_t render_enabled = ET0, changed = 0u;
+    if(!render_enabled || !EA){ set_video_mode(setting_pal); return; }    /* nothing is running to wait for */
+    tv_ring_configure(requested_display_mode == TV_TEXT ? TEXT_IMAGE_LINES : TV_GFX_LINES, TV_ACTN);
+    do {
+        ET0 = 0;
+        if(tv_ring_reband()){
+            display_mode = requested_display_mode;
+            cached_text_row = TEXT_ROW_NONE_CACHED;
+            changed = 1u;
+        }
+        ET0 = 1;
+    } while(!changed);
+    if(display_mode == TV_TEXT) restore_text_borders();
+}
 void tv_text_mode(void){
-    if(display_mode == TV_TEXT){ cached_text_row = 0xFFu; return; }
-    display_mode = TV_TEXT; set_video_mode(setting_pal);
+    if(display_mode == TV_TEXT){ cached_text_row = TEXT_ROW_NONE_CACHED; return; }
+    requested_display_mode = TV_TEXT; change_display_mode();
 }
 void tv_graphics_mode(void){
     if(display_mode == TV_GRAPHICS) return;
-    display_mode = TV_GRAPHICS; set_video_mode(setting_pal);
+    requested_display_mode = TV_GRAPHICS; change_display_mode();
 }
 /* tv_ring_fields is 16 bits, advanced by the producer; an 8-bit CPU reads it a byte at a time, so
  * a carry between the two reads would return a value 256 fields off. Hold the producer off. */
@@ -305,7 +361,7 @@ uint16_t tv_frames(void){
 void tv_init(void){
     ch559_system_clock_init(); ch559_led_scanout_pin_init(); build_glyph_expansion();
     setting_audio_on = 1; setting_pal = 0;
-    display_mode = TV_TEXT; tv_invert(0); cached_text_row = 0xFFu;   /* 0xFF: no row cached */
+    display_mode = TV_TEXT; requested_display_mode = TV_TEXT; tv_invert(0); cached_text_row = TEXT_ROW_NONE_CACHED;
     tv_ring_init();                                  /* pin, Timer0, reload priority, enables */
     set_video_mode(0);                               /* NTSC, TEXT: clock, templates, slots, scan */
     P4_DIR &= ~PROG_BUTTON_MASK; P4_PU |= PROG_BUTTON_MASK;   /* PROG button = input, pull-up */

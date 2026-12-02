@@ -15,15 +15,14 @@ __data uint8_t render_dest_high, render_dest_low, render_font_plane_high, render
 /* the active rate's geometry, copied out of the table on every switch */
 __xdata uint8_t  cached_text_row;
 __xdata uint16_t render_dest_addr, render_font_plane_addr;
-__xdata uint8_t  row_copy_index; __xdata unsigned char *__xdata text_row_source;
+__xdata unsigned char *__xdata text_row_source;
 
-#define OPCODE_MOVX_AT_DPTR1_A_INC_DPTR1  0xA5
 
 void build_glyph_expansion(void){
     uint16_t font_byte; uint8_t output_byte;
     for(font_byte=0;font_byte<TV_FONT_PLANE_BYTES;font_byte++) for(output_byte=0;output_byte<BYTES_PER_CELL;output_byte++){
-        uint8_t left  = (uint8_t)(0x80u >> (output_byte*2u));
-        uint8_t right = (uint8_t)(0x40u >> (output_byte*2u));
+        uint8_t left  = (uint8_t)(TV_GLYPH_LEFTMOST_PIXEL_MASK >> (output_byte*2u));
+        uint8_t right = (uint8_t)((TV_GLYPH_LEFTMOST_PIXEL_MASK >> 1) >> (output_byte*2u));
         uint8_t high  = ((uint8_t)font_byte & left)  ? (uint8_t)(TV_PIXEL_ON_NIBBLE<<4) : (uint8_t)(TV_PIXEL_OFF_NIBBLE<<4);
         uint8_t low   = ((uint8_t)font_byte & right) ? (uint8_t)TV_PIXEL_ON_NIBBLE      : (uint8_t)TV_PIXEL_OFF_NIBBLE;
         glyph_expansion[font_byte*BYTES_PER_CELL+output_byte] = (uint8_t)(high|low);
@@ -43,8 +42,32 @@ void tv_ring_render(void){
     render_font_plane_high=(uint8_t)(render_font_plane_addr>>8); render_font_plane_low=(uint8_t)render_font_plane_addr;
     if(render_text_row != cached_text_row){
         text_row_source = textbuf + TEXT_ROW_OFFSET(render_text_row);
-        for(row_copy_index=0;row_copy_index<text_columns;row_copy_index++) text_row_cells[row_copy_index]=text_row_source[row_copy_index];
         cached_text_row = render_text_row;
+        /* the row's cells from XRAM to idata, in assembly as core/tv.c's copy is: the C loop this
+         * replaces, its index in XRAM, was about 36 cycles a cell, which put the first line of each
+         * character row of a full page past the length of a line (doc/EXCEPTIONS.md, E-TEXTROW).
+         * A COUNT OF ZERO IS NOT HARMLESS: DJNZ reads it as 256, so the guard comes first. Nothing
+         * after this block in C reads a register: the cell loop below loads everything it uses. */
+        __asm
+            mov  a, _text_columns
+            jz   09141$
+            mov  dptr, #_text_row_source
+            movx a, @dptr
+            mov  r7, a
+            inc  dptr
+            movx a, @dptr
+            mov  dph, a
+            mov  dpl, r7
+            mov  r0, #_text_row_cells
+            mov  r7, _text_columns
+        09140$:
+            movx a, @dptr
+            inc  dptr
+            mov  @r0, a
+            inc  r0
+            djnz r7, 09140$
+        09141$:
+        __endasm;
     }
     __asm
         ; same dual-DPTR copy as core/tv.c, with a RUNTIME column count: the visible window shrinks

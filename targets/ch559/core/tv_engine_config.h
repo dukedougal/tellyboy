@@ -1,9 +1,7 @@
 /*
- * tv_engine_config.h — constants of the CH559 text/graphics engine, shared by core/tv.c and
- * apps/demo/main.c.
+ * tv_engine_config.h — constants of the CH559 text/graphics engine: core/tv.c's, and read by
+ * apps/demo/main.c, which places its two checker lines in this map's gaps.
  *
- * apps/demo/main.c carries its own copy of the engine (see BUILD.md §2.5); until that is
- * resolved, the numbers both copies depend on live here once, so the two cannot disagree.
  * Line-level numbers (sync widths, levels, line length) are in tv_line_format.h, derived by
  * tools/ch559_video_timing.c; what is here is the ENGINE's layout on top of them.
  */
@@ -36,9 +34,10 @@ _Static_assert(CH559_NTSC_ACTIVE_FIRST_LINE >= CH559_NTSC_VSYNC_END_LINE &&
 /* ================================================================== XRAM map (hand-placed)
  * Everything the LED DMA reads, plus the two text tables the renderer's assembly addresses
  * directly. SDCC allocates its own XRAM from CH559_SDCC_XRAM_LOC upward (Makefile --xram-loc),
- * so this map must end at or below it. The map starts at 0x0400; the 1 KB below it is unused
- * (it held the buffers of a USB host stack this port no longer has, and the map was not moved
- * when that went: every address here is one the renderer's assembly and the DMA were proven at). */
+ * so this map must end at or below it. The templates start at 0x0400: the 1 KB below them held
+ * the buffers of a USB host stack this port no longer has, and the map was not moved when that
+ * went (every address here is one the renderer's assembly and the DMA were proven at). That
+ * kilobyte now holds the inverted glyph table (XRAM_GLYPH_EXPANSION_INVERTED, below). */
 /* Three line templates: equalising, broad-pulse (vsync) and blank. A border line above or below
  * the text is a blank line — the old separate "border" template was byte-for-byte the blank one. */
 #define XRAM_LINE_TEMPLATES     0x0400u
@@ -83,7 +82,7 @@ _Static_assert(TV_RING_XRAM == XRAM_LINE_TEMPLATES
                && TV_RING_XRAM_BYTES == (XRAM_TEMPLATE_COUNT + TV_RING_DEPTH) * TV_LINE_BUFFER_BYTES,
                "tv_ring's buffers are not the engine map's templates and ring");
 
-/* audio: core/ch559_audio_sd.h (a sigma-delta stream on SPI0 MOSI, P1.5) */
+/* audio: core/ch559_audio_sd.h (a sigma-delta stream on UART1's TXD1, P4.4) */
 
 /* ================================================================== setup menu (PROG button)
  * The PROG button is P4.6. The vendor header names that bit only by its alternate function

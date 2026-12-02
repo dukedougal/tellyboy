@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 910 500" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">CH559 board: where to connect video, audio and ground</title>
+<desc id="d">The board seen from above with its printed pin names the right way up. On the upper row of the top header, video is the pin labelled P32, the 7th from the right; audio is P44, the 1st from the right; ground is any of the four GND pins at the left.</desc>
+<rect width="910" height="500" fill="#f4f1e8"/>
+<text x="455" y="30" text-anchor="middle" font-size="17" font-weight="bold" fill="#222">CH559 board, seen from above, printed pin names the right way up</text>
+<rect x="50" y="118" width="810" height="316" rx="10" fill="#1f6b3a" stroke="#0e3d20" stroke-width="2"/>
+<rect x="395" y="236" width="120" height="80" rx="4" fill="#222"/><text x="455" y="282" text-anchor="middle" font-size="16" fill="#eee">CH559</text>
+<text x="455" y="336" text-anchor="middle" font-size="12" fill="#cfe8d6">drawing, not to scale: only the two long pin headers are shown</text>
+<rect x="75" y="148" width="760" height="58" rx="3" fill="#111"/>
+<text x="95" y="140" text-anchor="middle" font-size="11" font-weight="normal" fill="#fff">GND</text>
+<circle cx="95" cy="164" r="9" fill="#7be08f" stroke="#000"/>
+<circle cx="95" cy="190" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="143" y="140" text-anchor="middle" font-size="11" font-weight="normal" fill="#fff">GND</text>
+<circle cx="143" cy="164" r="9" fill="#7be08f" stroke="#000"/>
+<circle cx="143" cy="190" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="191" y="140" text-anchor="middle" font-size="11" font-weight="normal" fill="#fff">GND</text>
+<circle cx="191" cy="164" r="9" fill="#7be08f" stroke="#000"/>
+<circle cx="191" cy="190" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="239" y="140" text-anchor="middle" font-size="11" font-weight="normal" fill="#fff">GND</text>
+<circle cx="239" cy="164" r="9" fill="#7be08f" stroke="#000"/>
+<circle cx="239" cy="190" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="287" y="140" text-anchor="middle" font-size="11" font-weight="normal" fill="#fff">P37</text>
+<circle cx="287" cy="164" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="287" cy="190" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="335" y="140" text-anchor="middle" font-size="11" font-weight="normal" fill="#fff">P36</text>
+<circle cx="335" cy="164" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="335" cy="190" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="383" y="140" text-anchor="middle" font-size="11" font-weight="normal" fill="#fff">P35</text>
+<circle cx="383" cy="164" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="383" cy="190" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="431" y="140" text-anchor="middle" font-size="11" font-weight="normal" fill="#fff">P34</text>
+<circle cx="431" cy="164" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="431" cy="190" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="479" y="140" text-anchor="middle" font-size="11" font-weight="normal" fill="#fff">P33</text>
+<circle cx="479" cy="164" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="479" cy="190" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="527" y="140" text-anchor="middle" font-size="13" font-weight="bold" fill="#fff">P32</text>
+<circle cx="527" cy="164" r="11" fill="#ffd400" stroke="#000"/>
+<circle cx="527" cy="190" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="575" y="140" text-anchor="middle" font-size="11" font-weight="normal" fill="#fff">P31</text>
+<circle cx="575" cy="164" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="575" cy="190" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="623" y="140" text-anchor="middle" font-size="11" font-weight="normal" fill="#fff">P30</text>
+<circle cx="623" cy="164" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="623" cy="190" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="671" y="140" text-anchor="middle" font-size="11" font-weight="normal" fill="#fff">P47</text>
+<circle cx="671" cy="164" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="671" cy="190" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="719" y="140" text-anchor="middle" font-size="11" font-weight="normal" fill="#fff">P46</text>
+<circle cx="719" cy="164" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="719" cy="190" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="767" y="140" text-anchor="middle" font-size="11" font-weight="normal" fill="#fff">P45</text>
+<circle cx="767" cy="164" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="767" cy="190" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="815" y="140" text-anchor="middle" font-size="13" font-weight="bold" fill="#fff">P44</text>
+<circle cx="815" cy="164" r="11" fill="#39c5ff" stroke="#000"/>
+<circle cx="815" cy="190" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="815" y="110" text-anchor="middle" font-size="13" font-weight="bold" fill="#b00020">1</text>
+<text x="767" y="110" text-anchor="middle" font-size="13" font-weight="bold" fill="#b00020">2</text>
+<text x="719" y="110" text-anchor="middle" font-size="13" font-weight="bold" fill="#b00020">3</text>
+<text x="671" y="110" text-anchor="middle" font-size="13" font-weight="bold" fill="#b00020">4</text>
+<text x="623" y="110" text-anchor="middle" font-size="13" font-weight="bold" fill="#b00020">5</text>
+<text x="575" y="110" text-anchor="middle" font-size="13" font-weight="bold" fill="#b00020">6</text>
+<text x="527" y="110" text-anchor="middle" font-size="13" font-weight="bold" fill="#b00020">7</text>
+<text x="505" y="110" text-anchor="end" font-size="13" fill="#b00020">count from the right-hand end &#8594;</text>
+<path d="M527 96 V72" stroke="#b08a00" stroke-width="2"/>
+<rect x="372" y="44" width="250" height="30" rx="5" fill="#ffd400"/><text x="497" y="64" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">VIDEO: P32, 7th from the right</text>
+<path d="M815 96 V72" stroke="#0a78a8" stroke-width="2"/>
+<rect x="637" y="44" width="216" height="30" rx="5" fill="#39c5ff"/><text x="745" y="64" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">AUDIO: P44, the end pin</text>
+<path d="M167 96 V72" stroke="#2a8f45" stroke-width="2"/>
+<rect x="57" y="44" width="216" height="30" rx="5" fill="#7be08f"/><text x="165" y="64" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">GROUND: any GND pin</text>
+<text x="75" y="226" font-size="12" fill="#cfe8d6">top header: use its upper row (the coloured pins)</text>
+<rect x="75" y="368" width="760" height="58" rx="3" fill="#111"/>
+<text x="95" y="362" text-anchor="middle" font-size="11" fill="#fff">3V3</text>
+<circle cx="95" cy="384" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="95" cy="410" r="9" fill="#7be08f" stroke="#000"/>
+<text x="143" y="362" text-anchor="middle" font-size="11" fill="#fff">3V3</text>
+<circle cx="143" cy="384" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="143" cy="410" r="9" fill="#7be08f" stroke="#000"/>
+<text x="191" y="362" text-anchor="middle" font-size="11" fill="#fff">3V3</text>
+<circle cx="191" cy="384" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="191" cy="410" r="9" fill="#7be08f" stroke="#000"/>
+<text x="239" y="362" text-anchor="middle" font-size="11" fill="#fff">3V3</text>
+<circle cx="239" cy="384" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="239" cy="410" r="9" fill="#7be08f" stroke="#000"/>
+<text x="287" y="362" text-anchor="middle" font-size="11" fill="#fff">HP</text>
+<circle cx="287" cy="384" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="287" cy="410" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="335" y="362" text-anchor="middle" font-size="11" fill="#fff">HM</text>
+<circle cx="335" cy="384" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="335" cy="410" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="383" y="362" text-anchor="middle" font-size="11" fill="#fff">DP</text>
+<circle cx="383" cy="384" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="383" cy="410" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="431" y="362" text-anchor="middle" font-size="11" fill="#fff">DM</text>
+<circle cx="431" cy="384" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="431" cy="410" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="479" y="362" text-anchor="middle" font-size="11" fill="#fff">P10</text>
+<circle cx="479" cy="384" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="479" cy="410" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="527" y="362" text-anchor="middle" font-size="11" fill="#fff">P11</text>
+<circle cx="527" cy="384" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="527" cy="410" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="575" y="362" text-anchor="middle" font-size="11" fill="#fff">P12</text>
+<circle cx="575" cy="384" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="575" cy="410" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="623" y="362" text-anchor="middle" font-size="11" fill="#fff">P13</text>
+<circle cx="623" cy="384" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="623" cy="410" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="671" y="362" text-anchor="middle" font-size="11" fill="#fff">P14</text>
+<circle cx="671" cy="384" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="671" cy="410" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="719" y="362" text-anchor="middle" font-size="11" fill="#fff">P15</text>
+<circle cx="719" cy="384" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="719" cy="410" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="767" y="362" text-anchor="middle" font-size="11" fill="#fff">P16</text>
+<circle cx="767" cy="384" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="767" cy="410" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="815" y="362" text-anchor="middle" font-size="11" fill="#fff">P17</text>
+<circle cx="815" cy="384" r="9" fill="#c9c9c9" stroke="#000"/>
+<circle cx="815" cy="410" r="9" fill="#8a8a8a" stroke="#000"/>
+<text x="455" y="462" text-anchor="middle" font-size="13" fill="#222">Video and audio each go to the centre of a TV plug; ground goes to the plugs&#8217; outer rings. No other parts.</text>
+<text x="455" y="484" text-anchor="middle" font-size="12" fill="#555">Bottom header, for reference: its upper row is labelled as shown; its lower row begins with four GND pins.</text>
+</svg>

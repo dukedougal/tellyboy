@@ -11,6 +11,7 @@
 #define TV_GLYPH_HEIGHT         8u
 #define TV_GLYPH_HEIGHT_LOG2    3u
 #define TV_FONT_PLANE_BYTES     256u    /* one byte per CP437 code point */
+#define TV_GLYPH_LEFTMOST_PIXEL_MASK  0x80u  /* a glyph row byte: its most significant bit is the leftmost pixel */
 _Static_assert((1u << TV_GLYPH_HEIGHT_LOG2) == TV_GLYPH_HEIGHT, "TV_GLYPH_HEIGHT_LOG2 is wrong");
 
 #endif /* FONT_CP437_GEOMETRY_H */

@@ -41,16 +41,10 @@ ifneq ($(PORT_APP),)
   # APP_CFLAGS is for compiler flags an app needs by DEFAULT, as opposed to a knob someone sets on
   # the command line: maze8bit asks for SDCC's speed settings because its whole job is to finish a
   # frame before the beam does. It is part of the option stamp below, so changing it here rebuilds.
-  # APP_FREQ_SYS lets an app pick its own system clock. Almost every app here runs the historical
-  # 48 MHz, so that stays the default and their command lines do not change; apps/teletext needs
-  # 56 MHz because its whole design is a 28 MHz serializer (Fsys/2) that divides into the PAL line
-  # AND the 6.9375 Mbit/s teletext bit rate with no crystal anywhere. A clock is not a command-line
-  # knob: it belongs to the app, so it lives in sources.mk and not in a variable someone overrides.
+  # APP_FREQ_SYS lets an app pick its own system clock. Every program here runs the 48 MHz or 57.6 MHz
+  # of its clock plan, and 48 MHz is the default. A clock is not a command-line knob: it belongs to the
+  # app, so it lives in sources.mk and not in a variable someone overrides.
   APP_FREQ_SYS :=
-  # APP_GENERATED_VIDEO_TIMING := 1 asks for $(GEN_DIR)/video_timing_generated.h — see the rule below.
-  APP_GENERATED_VIDEO_TIMING :=
-  # APP_GCC_MIRROR := 1 asks for `make APP=<app> gcc-check` — see the rule below.
-  APP_GCC_MIRROR :=
   APP_EXTRA  :=
   APP_VPATH  :=
   APP_DEFS   :=
@@ -69,7 +63,7 @@ else ifneq ($(SHARED_APP),)
   # core/tv.c's three templates and four slots are tv_ring's, at the original engine's addresses
   # (core/tv_engine_config.h asserts the two agree); the text renderer places its image at a fixed
   # byte of the slot, so it needs the slot's address (core/tv_ring.h, TV_RING_LINE_ADDRESS).
-  INC  += -DTV_RING_XRAM=0x0400 -DTV_RING_LINE_ADDRESS -DTV_RING_STANDS_ASIDE_FOR_AUDIO
+  INC  += -DTV_RING_XRAM=0x0400 -DTV_RING_LINE_ADDRESS -DTV_RING_REBAND -DTV_RING_STANDS_ASIDE_FOR_AUDIO
   # SDCC has no weak symbols, so tb_ch559.c is told whether the app implements tb_scanline():
   # an app that includes tellyboy_gfx.h must (that header says so), one that does not, has none.
   TB_APP_USES_GFX := $(if $(shell grep -l 'tellyboy_gfx\.h' $(SHARED_APP)),1,0)
@@ -90,7 +84,9 @@ RELS   := $(patsubst %.c,$(BUILD)/%.rel,$(notdir $(SRCS)))
 # engine includes. `make timing` prints the derived table. Host flags: the project's strict set.
 HOSTCC        := cc
 HOST_CFLAGS   := -std=c99 -Wall -Wextra -Werror -Wshadow -Wundef -Wpointer-arith -Wcast-align \
-                 -Wstrict-prototypes -Wmissing-prototypes -Wdouble-promotion -Wvla -Wswitch-enum
+                 -Wstrict-prototypes -Wmissing-prototypes -Wdouble-promotion -Wvla -Wswitch-enum \
+                 -Wconversion -Wsign-conversion -Wcast-qual -Wformat=2 -Wnull-dereference \
+                 -Wimplicit-fallthrough
 GEN_DIR       := $(BUILD)/generated
 TIMING_TOOL   := $(BUILD)/ch559_video_timing
 TIMING_HEADER := $(GEN_DIR)/ch559_video_timing.h
@@ -100,8 +96,7 @@ INC           += -I$(GEN_DIR)
 # map ends at or below CH559_SDCC_XRAM_LOC, which is this same value.
 #
 # An app may move the split in its sources.mk (APP_XRAM_LOC / APP_XRAM_SIZE) when its hand-placed
-# map needs more room than the default leaves — colorstd's sixteen subcarrier line buffers are
-# 3.7 KB on their own. The two must still end at the part's 6 KB of XRAM, which is asserted below.
+# map needs more room than the default leaves (videofromusbserver's ring of picture lines is 3.5 KB). The two must still end at the part's 6 KB of XRAM, which is asserted below.
 XRAM_LOC  := $(or $(APP_XRAM_LOC),0x1100)
 XRAM_SIZE := $(or $(APP_XRAM_SIZE),0x0700)
 FREQ_SYS  := $(or $(APP_FREQ_SYS),48000000)
@@ -121,130 +116,36 @@ ifeq ($(PACE),watch)
 else
   PACE_DEFS := -DPACE_PERFORMANCE=1
 endif
-# THE COLOUR TESTS' TWO SWITCHES, AS BUILD OPTIONS. apps/colorstd and apps/colorsweep can each run
-# with the colour burst removed and with the Start-Of-Frame servo not steering, and both states are
-# worth having: no burst is the monochrome reference that shows the raster, the sync and the 1-bit
-# patterning as pure luma, and no servo leaves the output on the raw lattice so the servo can be
-# judged with it out of circuit. THE STANDARD BUILD HAS BOTH ON, because a colour test that emits
-# no burst and steers nothing is not testing colour. Turn one off only to isolate something:
-#   make APP=colorsweep COLOUR_BURST=0     the monochrome reference
-#   make APP=colorsweep SOF_SERVO=0        the raw lattice, unsteered
-# Unset means the app's own default, which is on. Nothing is passed unless it is overridden, so
-# every other app's command line is unchanged.
-COLOUR_DEFS :=
-ifneq ($(COLOUR_BURST),)
-  COLOUR_DEFS += -DCOLOUR_BURST_ENABLED=$(COLOUR_BURST)
-endif
-ifneq ($(SOF_SERVO),)
-  COLOUR_DEFS += -DSOF_SERVO_ENABLED=$(SOF_SERVO)
-endif
-# TORUS_CULL=0 draws every wire of apps/solids' mesh, including the far side. On by default,
+# BUILD OPTIONS A PROGRAM READS, each passed only when given on the command line, so every other
+# program's command line is unchanged.
+OPTION_DEFS :=
+# TORUS_CULL=0 draws every wire of apps/torusmesh's mesh, including the far side. On by default,
 # because the culled picture is the one that reads as a torus and is the one that fits a scanline.
 ifneq ($(TORUS_CULL),)
-  COLOUR_DEFS += -DTORUS_CULL=$(TORUS_CULL)
+  OPTION_DEFS += -DTORUS_CULL=$(TORUS_CULL)
 endif
-# TORUS_PAINT=0 advances apps/solids' wires but draws none of them. It exists to bisect: whatever
+# TORUS_PAINT=0 advances apps/torusmesh's wires but draws none of them. It exists to bisect: whatever
 # still appears on screen with the paint switched off did not come from the paint.
 ifneq ($(TORUS_PAINT),)
-  COLOUR_DEFS += -DTORUS_PAINT=$(TORUS_PAINT)
+  OPTION_DEFS += -DTORUS_PAINT=$(TORUS_PAINT)
 endif
 # TORUS_STANDARD=0 pins apps/torusmesh to NTSC and =1 pins it to PAL. Unset, it shows each in turn,
 # so one board proves itself on whichever set is in front of it.
 ifneq ($(TORUS_STANDARD),)
-  COLOUR_DEFS += -DTORUS_STANDARD=$(TORUS_STANDARD)
+  OPTION_DEFS += -DTORUS_STANDARD=$(TORUS_STANDARD)
 endif
 # SAMPLE_BYTES sets how wide one plasma sample is: 2 bytes (4 pixels) or 4 (8). It is the knob the
 # late-line counter is read against — the inner loop is three MOVCs and those are 5-7 clocks each.
 ifneq ($(SAMPLE_BYTES),)
-  COLOUR_DEFS += -DSAMPLE_BYTES=$(SAMPLE_BYTES)
-endif
-# LATTICE_STANDARD=0 pins NTSC and =1 pins PAL; unset, it shows each in turn.
-ifneq ($(LATTICE_STANDARD),)
-  COLOUR_DEFS += -DLATTICE_STANDARD=$(LATTICE_STANDARD)
-endif
-# TTX_PAGE_RATE_TEST=1 replaces apps/teletext's fixed acquisition page with a page-rate ladder: the
-# whole page is rebuilt 5, 10, 15 ... frames a second, five seconds a rung, past the transmitter's
-# ceiling on purpose so the plateau is visible. The page reports the rate asked for beside the rate
-# achieved. Default off, because the fixed page is the one that decoded and is the acquisition control.
-# TTX_SEND_LIST_MAX=<n> resizes the waveform pool, which is what decides how many of the field's
-# fifteen teletext slots can carry DIFFERENT packets. It is the one number that moves rows-per-field,
-# so it is exposed here to be measured rather than debated; check_sdcc_memory.py is the gate on whether
-# a given depth fits.
-ifneq ($(TTX_SEND_LIST_MAX),)
-  COLOUR_DEFS += -DTTX_SEND_LIST_MAX=$(TTX_SEND_LIST_MAX)u
-endif
-# TTX_STRESS_ALL_ROWS=1 marks the whole page dirty every field, so the measured row rate is the
-# TRANSPORT's ceiling rather than the demo's demand. Only meaningful with TTX_PAGE_RATE_TEST.
-# VIDEO_RING_DEPTH=<n> resizes the producer/consumer line ring. Each slot is a whole 224-byte line.
-# The compiler/fixed xRAM boundary, so the map move of 2d6b11d can be put back where it was.
-ifneq ($(COMPILER_XRAM_BASE),)
-  COLOUR_DEFS += -DCH559_COMPILER_XRAM_BASE=$(COMPILER_XRAM_BASE)u
-endif
-ifneq ($(TTX_DEMO_LOOP),)
-  COLOUR_DEFS += -DTTX_DEMO_LOOP=$(TTX_DEMO_LOOP)
-endif
-ifneq ($(TTX_COLOUR_TEST),)
-  COLOUR_DEFS += -DTTX_COLOUR_TEST=$(TTX_COLOUR_TEST)
-endif
-ifneq ($(TTX_ROW_COUNTER),)
-  COLOUR_DEFS += -DTTX_ROW_COUNTER=$(TTX_ROW_COUNTER)
-endif
-ifneq ($(TTX_PAGE_ADVANCE_SLOWDOWN),)
-  COLOUR_DEFS += -DTTX_PAGE_ADVANCE_SLOWDOWN=$(TTX_PAGE_ADVANCE_SLOWDOWN)u
-endif
-ifneq ($(TTX_FORCE_LINK_TABLES),)
-  COLOUR_DEFS += -DTTX_FORCE_LINK_TABLES=$(TTX_FORCE_LINK_TABLES)
-endif
-ifneq ($(TTX_BOOT_BENCHMARK),)
-  COLOUR_DEFS += -DTTX_BOOT_BENCHMARK=$(TTX_BOOT_BENCHMARK)
-endif
-ifneq ($(TTX_DETECT_RACES),)
-  COLOUR_DEFS += -DTTX_DETECT_RACES=$(TTX_DETECT_RACES)
-endif
-ifneq ($(TTX_LEGACY_GLYPH_ROW),)
-  COLOUR_DEFS += -DTTX_LEGACY_GLYPH_ROW=$(TTX_LEGACY_GLYPH_ROW)
-endif
-ifneq ($(TTX_SCAN_BREAK_AT_PAGE),)
-  COLOUR_DEFS += -DTTX_SCAN_BREAK_AT_PAGE=$(TTX_SCAN_BREAK_AT_PAGE)
-endif
-ifneq ($(TTX_RENDER_BLANK_FILL),)
-  COLOUR_DEFS += -DTTX_RENDER_BLANK_FILL=$(TTX_RENDER_BLANK_FILL)
-endif
-ifneq ($(TTX_LEGACY_ROW_BUILD),)
-  COLOUR_DEFS += -DTTX_LEGACY_ROW_BUILD=$(TTX_LEGACY_ROW_BUILD)
-endif
-ifneq ($(TTX_ROLLING_BAND_ROWS),)
-  COLOUR_DEFS += -DTTX_ROLLING_BAND_ROWS=$(TTX_ROLLING_BAND_ROWS)u
-endif
-ifneq ($(TTX_WALK_ONE_ROW),)
-  COLOUR_DEFS += -DTTX_WALK_ONE_ROW=$(TTX_WALK_ONE_ROW)
-endif
-ifneq ($(TTX_HEADER_EVERY_PAGE),)
-  COLOUR_DEFS += -DTTX_HEADER_EVERY_PAGE=$(TTX_HEADER_EVERY_PAGE)
-endif
-ifneq ($(TTX_SELF_TEST_ROWS),)
-  COLOUR_DEFS += -DTTX_SELF_TEST_ROWS=$(TTX_SELF_TEST_ROWS)
-endif
-ifneq ($(TTX_REPEAT_TO_FILL_SLOTS),)
-  COLOUR_DEFS += -DTTX_REPEAT_TO_FILL_SLOTS=$(TTX_REPEAT_TO_FILL_SLOTS)
-endif
-ifneq ($(TTX_RATE_FIRST_GLYPH_ROW),)
-  COLOUR_DEFS += -DTTX_RATE_FIRST_GLYPH_ROW=$(TTX_RATE_FIRST_GLYPH_ROW)u
-endif
-ifneq ($(VIDEO_RING_DEPTH),)
-  COLOUR_DEFS += -DVIDEO_RING_DEPTH=$(VIDEO_RING_DEPTH)u
-endif
-ifneq ($(TTX_STRESS_ALL_ROWS),)
-  COLOUR_DEFS += -DTTX_STRESS_ALL_ROWS=$(TTX_STRESS_ALL_ROWS)
-endif
-ifneq ($(TTX_PAGE_RATE_TEST),)
-  COLOUR_DEFS += -DTTX_PAGE_RATE_TEST=$(TTX_PAGE_RATE_TEST)
+  OPTION_DEFS += -DSAMPLE_BYTES=$(SAMPLE_BYTES)
 endif
 # PLASMA_STANDARD=0 pins NTSC and =1 pins PAL; unset, it shows each in turn.
 ifneq ($(PLASMA_STANDARD),)
-  COLOUR_DEFS += -DPLASMA_STANDARD=$(PLASMA_STANDARD)
+  OPTION_DEFS += -DPLASMA_STANDARD=$(PLASMA_STANDARD)
 endif
-CFLAGS := -mmcs51 --model-small --std-c99 --Werror $(PACE_DEFS) $(COLOUR_DEFS) $(APP_CFLAGS) --xram-size $(XRAM_SIZE) --xram-loc $(XRAM_LOC) \
+# -Wp,-Wundef: a name the preprocessor does not know, used in an #if, is an error and not a silent 0
+# (a misspelt option would otherwise select the wrong code and say nothing).
+CFLAGS := -mmcs51 --model-small --std-c99 --Werror -Wp,-Wundef $(PACE_DEFS) $(OPTION_DEFS) $(APP_CFLAGS) --xram-size $(XRAM_SIZE) --xram-loc $(XRAM_LOC) \
           --code-size $(CODE_SIZE) $(INC) -DFREQ_SYS=$(FREQ_SYS) -DCH559_SDCC_XRAM_LOC=$(XRAM_LOC) \
           -DBUILD_XRAM_LOC=$(XRAM_LOC) -DBUILD_XRAM_SIZE=$(XRAM_SIZE)
 VPATH  := core:tb:apps/$(APP):$(SHARED)/apps:$(APP_VPATH):.
@@ -253,7 +154,7 @@ VPATH  := core:tb:apps/$(APP):$(SHARED)/apps:$(APP_VPATH):.
 build: $(BUILD)/main.bin
 	@echo "==> built targets/ch559/$(BUILD)/main.bin  (APP=$(APP), $(APP_KIND))"
 # BUILD OPTIONS MUST INVALIDATE THE OBJECTS, AND ON THEIR OWN THEY DO NOT. A variable given on the
-# command line touches no file, so `make APP=colorsweep COLOUR_BURST=0` after an ordinary build
+# command line touches no file, so `make APP=plasma SAMPLE_BYTES=4` after an ordinary build
 # recompiles nothing and reports success while leaving the PREVIOUS setting in the binary. That is
 # not hypothetical: the first test of these options produced a byte-identical firmware and read as
 # proof that the switch did nothing.
@@ -265,7 +166,10 @@ build: $(BUILD)/main.bin
 # not. Deleting the objects outright removes the question. It runs before any rule is considered, so
 # what make then sees is simply a tree with nothing built in it.
 OPTION_STAMP    := $(BUILD)/.build-options
-OPTION_TEXT     := $(strip $(PACE_DEFS) $(COLOUR_DEFS) $(APP_CFLAGS))
+# APP_DEFS is in the stamp because a program's sources.mk may set it from a command-line variable
+# (as videofromusbserver's source once was): without it, switching that variable rebuilt nothing and the
+# binary stayed the other version (found 2026-12-02).
+OPTION_TEXT     := $(strip $(PACE_DEFS) $(OPTION_DEFS) $(APP_CFLAGS) $(APP_DEFS))
 OPTION_PREVIOUS := $(strip $(shell cat $(OPTION_STAMP) 2>/dev/null))
 ifneq ($(OPTION_PREVIOUS),$(OPTION_TEXT))
   $(shell mkdir -p $(BUILD) && printf '%s\n' '$(OPTION_TEXT)' > $(OPTION_STAMP) \
@@ -294,150 +198,19 @@ $(RATE_HEADER): $(TIMING_TOOL) $(RATE_LIST)
 	@$(TIMING_TOOL) --table $(RATE_LIST) > $@.tmp && mv $@.tmp $@
 $(RELS): $(RATE_HEADER)
 endif
-# PER-APP GENERATED VIDEO TIMING. An app that sets APP_GENERATED_VIDEO_TIMING := 1 in its sources.mk
-# gets $(GEN_DIR)/video_timing_generated.h: its own tools/gen_video_timing.c runs the tree's SHARED
-# timing code (shared/video_timing.c, vtiming_compute_scan) at the app's sample clock and writes the
-# line/field/sync/teletext geometry out as #defines.
-#
-# Why generated rather than computed on the 8051: the firmware needs these as compile-time constants —
-# they size fixed xRAM buffers and are checked by static assertions — and an 8051 is in no position to
-# derive a broadcast scan at boot. Why per-app rather than the port-wide $(TIMING_HEADER) above: that
-# one describes the port's own clock plans for a picture, and this one is parameterised by the app's
-# sample clock and carries teletext placement the picture apps have no use for.
-#
-# The point of the arrangement is that NO timing value is ever typed: change the shared spec or the
-# clock and every object that depends on the header rebuilds.
-ifeq ($(APP_GENERATED_VIDEO_TIMING),1)
-VIDEO_TIMING_GENERATOR := $(BUILD)/host/gen_video_timing
-VIDEO_TIMING_HEADER    := $(GEN_DIR)/video_timing_generated.h
-$(VIDEO_TIMING_GENERATOR): apps/$(APP)/tools/gen_video_timing.c apps/$(APP)/clock_tree.h \
-                           $(SHARED)/video_timing.c $(SHARED)/video_timing.h $(SHARED)/video_line_spec.h
-	@mkdir -p $(dir $@)
-	@echo "HOSTCC apps/$(APP)/tools/gen_video_timing.c"
-	@$(HOSTCC) $(HOST_CFLAGS) -DFREQ_SYS=$(FREQ_SYS) -Iapps/$(APP) -I$(SHARED) \
-	    apps/$(APP)/tools/gen_video_timing.c $(SHARED)/video_timing.c -o $@
-$(VIDEO_TIMING_HEADER): $(VIDEO_TIMING_GENERATOR)
-	@mkdir -p $(GEN_DIR)
-	@echo "GEN  $@"
-	@$(VIDEO_TIMING_GENERATOR) header > $@.tmp && mv $@.tmp $@
-$(RELS): $(VIDEO_TIMING_HEADER)
-video-timing: $(VIDEO_TIMING_HEADER)
-	@cat $(VIDEO_TIMING_HEADER)
-endif
-
-# THE MASKED-INSERT TABLES, generated by asking the shipping renderer. Same arrangement and same reason
-# as the timing header above: no sample geometry is ever typed. The generator links the app's own
-# teletext.c, so a change to the DDA, the blanking pattern or the packet layout regenerates the tables
-# rather than silently invalidating them -- and it VERIFIES all 5120 column/glyph pairs against an
-# ordinary render before emitting anything, so a build that succeeds is a build whose tables are right.
-ifeq ($(APP_INSERT_TABLES),1)
-INSERT_TABLE_GENERATOR := $(BUILD)/host/gen_insert_tables
-INSERT_TABLE_HEADER    := $(GEN_DIR)/insert_tables.h
-$(INSERT_TABLE_GENERATOR): apps/$(APP)/tools/gen_insert_tables.c apps/$(APP)/teletext.c \
-                           apps/$(APP)/teletext.h apps/$(APP)/config.h $(VIDEO_TIMING_HEADER)
-	@mkdir -p $(dir $@)
-	@echo "HOSTCC apps/$(APP)/tools/gen_insert_tables.c"
-	@$(HOSTCC) $(HOST_CFLAGS) -DFREQ_SYS=$(FREQ_SYS) $(APP_CFLAGS) $(APP_DEFS) \
-	    -Iapps/$(APP) -I$(GEN_DIR) \
-	    apps/$(APP)/tools/gen_insert_tables.c apps/$(APP)/teletext.c -o $@
-$(INSERT_TABLE_HEADER): $(INSERT_TABLE_GENERATOR)
-	@mkdir -p $(GEN_DIR)
-	@echo "GEN  $@"
-	@$(INSERT_TABLE_GENERATOR) > $@.tmp && mv $@.tmp $@
-$(RELS): $(INSERT_TABLE_HEADER)
-insert-tables: $(INSERT_TABLE_HEADER)
-	@head -12 $(INSERT_TABLE_HEADER)
-else
-insert-tables:
-	@echo "error: APP=$(APP) does not generate insert tables" >&2; false
-endif
-
-ifneq ($(APP_GENERATED_VIDEO_TIMING),1)
-video-timing:
-	@echo "error: APP=$(APP) does not generate its video timing" >&2; false
-endif
-
-# THE GCC MIRROR. Compiles the app's own C sources with the host compiler against a shim over the real
-# vendor register header, stubbing only the inline assembly GCC cannot parse. An app opts in with
-# APP_GCC_MIRROR := 1 and supplies tools/prepare_gcc_main.py (which makes main.c host-parseable) and
-# tools/gcc_build_contract.c (which asserts the build contract).
-#
-# WHAT IT IS FOR AND WHAT IT IS NOT. It catches what a second, much stricter front end catches:
-# unreachable code, uninitialised use, type confusion, contract assertions. It does NOT validate the
-# MCS-51 ABI, the SFRs, interrupt entry, fixed-address allocation or the 0xA5 opcode, and it must never
-# be mistaken for the SDCC build. That distinction is not academic: this app arrived here with a GCC
-# stand-in check that PASSED while the real build did not link, because it needed 209 bytes of the
-# 8051's 128-byte direct RAM and a host compiler cannot see that limit. The SDCC build and
-# check_sdcc_memory.py are the checks that decide; this one is an extra pair of eyes.
-ifeq ($(APP_GCC_MIRROR),1)
-HOST_BUILD  := $(BUILD)/gcc
-HOST_MAIN   := $(HOST_BUILD)/main_host.c
-# -ffreestanding: main() here is `void main(void)`, which a hosted compiler rejects; freestanding C
-# places no requirement on main, so nothing has to be switched off to accept it.
-HOST_COMMON := $(HOST_CFLAGS) -Os -ffreestanding -fno-builtin \
-               -Itools/gcc_compat $(INC) -DFREQ_SYS=$(FREQ_SYS) $(APP_CFLAGS) \
-               -DBUILD_XRAM_LOC=$(XRAM_LOC) -DBUILD_XRAM_SIZE=$(XRAM_SIZE) \
-               -DHOST_CODE_SIZE=$(CODE_SIZE) -DHOST_MODEL_SMALL=1
-# ONLY THE APP'S OWN SOURCES GO THROUGH THE MIRROR, and the reason is the C preprocessor rather than a
-# judgement about what is worth checking. A module in core/ reaches the vendor registers with
-# `#include "CH559.h"`, and a quoted include searches THE INCLUDING FILE'S OWN DIRECTORY FIRST — so a
-# core module finds the real core/CH559.h before tools/gcc_compat/CH559.h, whatever the -I order says,
-# and the real one does not parse under a host compiler. main.c escapes that only because it is prepared
-# into build/<app>/gcc/ first, where the quote search finds nothing and the -I path decides.
-# Shared modules are covered by being compiled by every app that links them under SDCC.
-HOST_MIRROR_EXTRA := $(patsubst %.c,$(HOST_BUILD)/%.o,$(notdir $(filter apps/$(APP)/%,$(APP_EXTRA))))
-
-gcc-check: $(HOST_BUILD)/firmware_host_reloc.o
-	@echo "==> GCC mirror checked $< (APP=$(APP))"
-$(HOST_MAIN): apps/$(APP)/main.c apps/$(APP)/tools/prepare_gcc_main.py $(VIDEO_TIMING_HEADER) | $(HOST_BUILD)
-	@echo "PREP $@"
-	@$(PYTHON) apps/$(APP)/tools/prepare_gcc_main.py $< $@
-$(HOST_BUILD)/main.o: $(HOST_MAIN) $(wildcard apps/$(APP)/*.h) tools/gcc_compat/CH559.h | $(HOST_BUILD)
-	@echo "GCC  $(HOST_MAIN)"
-	@$(HOSTCC) $(HOST_COMMON) -c $(HOST_MAIN) -o $@
-$(HOST_BUILD)/%.o: apps/$(APP)/%.c $(wildcard apps/$(APP)/*.h) $(VIDEO_TIMING_HEADER) | $(HOST_BUILD)
-	@echo "GCC  $<"
-	@$(HOSTCC) $(HOST_COMMON) -c $< -o $@
-
-$(HOST_BUILD)/build_contract.o: apps/$(APP)/tools/gcc_build_contract.c $(wildcard apps/$(APP)/*.h) \
-                                $(VIDEO_TIMING_HEADER) | $(HOST_BUILD)
-	@echo "GCC  $<"
-	@$(HOSTCC) $(HOST_COMMON) -c $< -o $@
-# Relocatable: there is nothing to resolve against a C library, and nothing here is meant to run.
-$(HOST_BUILD)/firmware_host_reloc.o: $(HOST_BUILD)/main.o $(HOST_MIRROR_EXTRA) $(HOST_BUILD)/build_contract.o
-	@echo "GLD  $@"
-	@$(HOSTCC) -r -nostdlib $^ -o $@
-$(HOST_BUILD):
-	@mkdir -p $(HOST_BUILD)
-else
-gcc-check:
-	@echo "error: APP=$(APP) does not define a GCC mirror (set APP_GCC_MIRROR := 1)" >&2; false
-endif
-
 # `make -s APP=<app> print-<VAR>` prints one resolved build variable, so a script can ask the build for
 # a value instead of keeping its own copy of it — which is how two copies of a constant start.
 print-%:
 	@echo "$($*)"
-
-# `make APP=<app> validate` runs whatever host-side checks the app ships, when it ships any. For
-# apps/teletext that is the memory fit, the host packet/render tests, the magic-number guard, the GCC
-# mirror and the ESP8266 waveform comparison — see apps/teletext/VALIDATION.md. Most apps have none,
-# and the target says so rather than silently succeeding, because a validation that passes by doing
-# nothing is worse than no validation at all.
-APP_VALIDATE := $(wildcard apps/$(APP)/tools/validate_all.sh)
-validate:
-ifneq ($(APP_VALIDATE),)
-	@bash $(APP_VALIDATE)
-else
-	@echo "error: APP=$(APP) ships no host validation (apps/$(APP)/tools/validate_all.sh)" >&2; false
-endif
 
 timing: $(TIMING_TOOL)
 	@$(TIMING_TOOL) --report
 # Every object depends on every header it could see. Without this a header-only edit leaves a
 # stale object and the build reports success: the interrupt-vector prototypes added to
 # apps/maze8bit/tv_scanout.h silently did not reach apps/cyclebench until its object was deleted.
-$(RELS): $(wildcard core/*.h include/*.h apps/$(APP)/*.h $(addsuffix /*.h,$(APP_VPATH)))
+# The .c files of an APP_VPATH directory too: a program may be another's source under its own name
+# (apps/videofromusbstick includes apps/videofromusbserver/main.c).
+$(RELS): $(wildcard core/*.h include/*.h apps/$(APP)/*.h $(addsuffix /*.h,$(APP_VPATH)) $(addsuffix /*.c,$(APP_VPATH)))
 $(BUILD)/%.rel: %.c | $(BUILD)
 	@echo "CC   $<"
 	@$(CC) $(CFLAGS) -c $< -o $@
@@ -463,7 +236,9 @@ audio-sd-test:
 	@mkdir -p build/host
 	@$(HOSTCC) $(HOST_CFLAGS) -o build/host/audio_sd_ring_test core/tests/audio_sd_ring_test.c
 	@build/host/audio_sd_ring_test
+	@$(HOSTCC) $(HOST_CFLAGS) -o build/host/audio_sd_stream_test core/tests/audio_sd_stream_test.c
+	@build/host/audio_sd_stream_test
 
 clean:
 	@rm -rf build
-.PHONY: build flash clean timing audio-sd-test video-timing insert-tables gcc-check validate
+.PHONY: build flash clean timing audio-sd-test

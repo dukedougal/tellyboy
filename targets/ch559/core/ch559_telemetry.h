@@ -58,4 +58,36 @@ uint8_t ch559_telemetry_ready(void);
  * interrupts it can see declared there — so this prototype must be visible to the app, not just to
  * the module. Without it the build is clean, the module links, and the interrupt never fires. */
 void ch559_telemetry_isr(void) __interrupt(INT_NO_USB) __using(2);
+
+/* ---------------------------------------------------------------- the sink (optional, added 2026-12-02)
+ * With CH559_TELEMETRY_SINK defined the device also has a bulk OUT endpoint (CH559_TELEMETRY_SINK_ADDRESS)
+ * the host sends a stream to, each 64-byte packet landing by DMA where the main program says: so a
+ * stream from the Mac goes straight into, say, a ring of video lines, with nothing copied. Endpoint 3,
+ * not 2, because endpoint 2's receive and send buffers share one address register.
+ * ONE HAND-OVER, two one-byte counts, each with one writer:
+ *   armed     written only by the main program (ch559_telemetry_sink_arm): it names where the next
+ *             packet lands, then counts it armed and opens the endpoint (ACK).
+ *   received  written only by the USB interrupt: a packet has landed; it counts it and closes the
+ *             endpoint (NAK), so the host waits until the main program arms the next.
+ * The main program arms only when received has caught up with armed, so the endpoint's control register
+ * is written by one side at a time. While nothing is armed the host's writes simply wait: that is the
+ * flow control.
+ * A BUS RESET IS THE HOST STARTING OVER (added 2026-12-02: tools/stream_send.py begins each run with one,
+ * so a stream can be abandoned part way and a new one sent without resetting the board). Two more
+ * one-byte counts, each with one writer:
+ *   resets       written only by the USB interrupt: on a bus reset it closes the sink (NAK) and counts.
+ *   resets seen  written only by the main program (ch559_telemetry_sink_restart).
+ * While they differ, arming is refused, so nothing of the new stream lands where the old one was going;
+ * the main program restarts the sink (armed caught up with received, the sink closed) and starts over.
+ * Arming and restarting hold the USB interrupt off for their few instructions, so a reset lands wholly
+ * before or after them. */
+#ifdef CH559_TELEMETRY_SINK
+#define CH559_TELEMETRY_SINK_ADDRESS     0x03u
+#define CH559_TELEMETRY_SINK_ENDPOINT    3u
+/* only when ch559_telemetry_sink_idle(); 0 = refused: a bus reset not yet restarted after */
+uint8_t ch559_telemetry_sink_arm(__xdata uint8_t *destination);
+uint8_t ch559_telemetry_sink_idle(void);                           /* the last packet armed has landed */
+uint8_t ch559_telemetry_sink_reset(void);                          /* a bus reset not yet restarted after */
+void    ch559_telemetry_sink_restart(void);                        /* acknowledge it: the sink is empty, closed */
+#endif
 #endif

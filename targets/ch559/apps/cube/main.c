@@ -1,5 +1,5 @@
 /*
- * apps/cube — a 3D wireframe cube, held still, drawn a scanline at a time with no picture in memory.
+ * apps/cube — a 3D wireframe cube, turning, drawn a scanline at a time with no picture in memory.
  *
  * THE FOURTH PROGRAM ON core/tv_ring, after textstress, triangle and border. It supplies
  * tv_ring_render() and nothing else; the clock, the sync, the field structure and the slot ring are
@@ -19,8 +19,8 @@
  * is why this app carries the telemetry: tools/cube_read.py prints the late-line count and the
  * worst line's mark count, and those two numbers are the only honest answer to whether it fits.
  *
- * THE POSE IS FIXED. Nothing animates. Every vertex, every edge and every step is computed once in
- * main(), which may multiply and divide freely; tv_ring_render() only adds and stores, because
+ * THE POSE IS BUILT IN main(), a new one each field (it was fixed in this program's first version).
+ * Every vertex, every edge and every step is computed there, which may multiply and divide freely; tv_ring_render() only adds and stores, because
  * SDCC keeps its arithmetic helpers' arguments in an overlay the main path shares. See
  * SOLVED-PROBLEMS.
  *
@@ -114,7 +114,6 @@ static __xdata int16_t  edge_position[CUBE_EDGES];      /* the renderer's accumu
  * The clear is a run through the second data pointer: opcode 0xA5 stores and increments it in one
  * byte and one cycle, so a run costs two instructions a byte and no address arithmetic. The marks
  * cannot use it, because they are scattered, so each one computes its address once. */
-#define OPCODE_MOVX_AT_DPTR1_A_INC_DPTR1  0xA5
 static __data uint8_t fill_value, fill_count;
 static __data uint8_t mark_base_high, mark_base_low, mark_byte, mark_mask, mark_level;
 

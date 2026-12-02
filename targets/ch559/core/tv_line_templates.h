@@ -3,8 +3,9 @@
  *
  * The derived pulse widths (build/<app>/generated/ch559_video_timing.h) are in bits — a 2.3 us
  * equalising pulse is 55 bits, not a whole number of bytes — so the buffers are built by filling
- * with the blanking pattern and then forcing the sync bits to 0. Used by every engine in the
- * port (core/tv.c, apps/demo, apps/colorbars), so there is one builder, not three. Not a hot
+ * with the blanking pattern and then forcing the sync bits to 0. Used by the transport
+ * (core/tv_ring.c) for its templates and slots, and by the programs that build whole lines of their
+ * own (core/source_rows.c, apps/box320, apps/grayscaletest), so there is one builder. Not a hot
  * path: runs at start-up and when the standard changes.
  */
 #ifndef TV_LINE_TEMPLATES_H

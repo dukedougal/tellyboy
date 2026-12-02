@@ -46,7 +46,12 @@ __xdata __at (CH559_TELEMETRY_XRAM + CH559_TELEMETRY_ENDPOINT0_SIZE)
 #define STRING_DESCRIPTOR_HEADER  2u        /* bLength + bDescriptorType */
 #define UTF16_BYTES_PER_CHAR      2u
 #define LE16(value)               (uint8_t)((value) & 0xFFu), (uint8_t)((value) >> 8)
-#define CONFIG_TOTAL_LENGTH       (sizeof(USB_CFG_DESCR) + sizeof(USB_ITF_DESCR) + sizeof(USB_ENDP_DESCR))
+#ifdef CH559_TELEMETRY_SINK
+#define ENDPOINT_COUNT            2u
+#else
+#define ENDPOINT_COUNT            1u
+#endif
+#define CONFIG_TOTAL_LENGTH       (sizeof(USB_CFG_DESCR) + sizeof(USB_ITF_DESCR) + ENDPOINT_COUNT * sizeof(USB_ENDP_DESCR))
 #define SETUP_REQUEST_UNSUPPORTED 0xFFFFu   /* a length sentinel: answer the request with STALL */
 
 static const __code uint8_t device_descriptor[] = {
@@ -57,10 +62,15 @@ static const __code uint8_t device_descriptor[] = {
 static const __code uint8_t configuration_descriptor[] = {
     sizeof(USB_CFG_DESCR), USB_DESCR_TYP_CONFIG, LE16(CONFIG_TOTAL_LENGTH), 1 /* interfaces */,
     CONFIG_VALUE, 0 /* no string */, CONFIG_ATTR_BUS_POWERED, CONFIG_MAX_POWER_2MA,
-    sizeof(USB_ITF_DESCR), USB_DESCR_TYP_INTERF, 0 /* interface 0 */, 0 /* alternate */, 1 /* endpoints */,
+    sizeof(USB_ITF_DESCR), USB_DESCR_TYP_INTERF, 0 /* interface 0 */, 0 /* alternate */, ENDPOINT_COUNT,
     USB_DEV_CLASS_VEN_SPEC, VENDOR_SUBCLASS, VENDOR_PROTOCOL, 0 /* no string */,
     sizeof(USB_ENDP_DESCR), USB_DESCR_TYP_ENDP, CH559_TELEMETRY_ENDPOINT_ADDRESS, ENDPOINT_TYPE_BULK,
-    LE16(CH559_TELEMETRY_ENDPOINT_SIZE), 0 /* bInterval: ignored for bulk */ };
+    LE16(CH559_TELEMETRY_ENDPOINT_SIZE), 0 /* bInterval: ignored for bulk */
+#ifdef CH559_TELEMETRY_SINK
+    , sizeof(USB_ENDP_DESCR), USB_DESCR_TYP_ENDP, CH559_TELEMETRY_SINK_ADDRESS, ENDPOINT_TYPE_BULK,
+    LE16(CH559_TELEMETRY_ENDPOINT_SIZE), 0
+#endif
+    };
 static const __code uint8_t language_descriptor[] = {
     STRING_DESCRIPTOR_HEADER + UTF16_BYTES_PER_CHAR, USB_DESCR_TYP_STRING, LE16(LANGID_ENGLISH_US) };
 static const __code uint8_t product_descriptor[] = {
@@ -79,6 +89,12 @@ static __xdata uint8_t  configuration_value;
 static __xdata uint8_t  setup_request;
 static __xdata uint16_t setup_remaining;           /* descriptor bytes still to send */
 static __code uint8_t *__xdata setup_source;
+#ifdef CH559_TELEMETRY_SINK
+static volatile __data uint8_t sink_armed, sink_received;   /* the hand-over: see the header */
+static volatile __xdata uint8_t sink_resets;                /* the USB interrupt's only: bus resets seen */
+static __xdata uint8_t sink_resets_seen;                     /* the main program's only: resets it has restarted after */
+#define SINK_CLOSED   (bUEP_AUTO_TOG | UEP_R_RES_NAK)          /* DATA0 expected, the toggle kept by hardware */
+#endif
 
 /* ---------------------------------------------------------------- the interrupt
  * REGISTER BANK 2. The video producer runs on bank 0 and the DMA hand-off on bank 1, and none of
@@ -132,7 +148,13 @@ void ch559_telemetry_isr(void) __interrupt(INT_NO_USB) __using(2)
                 /* the address takes effect at the status stage, not here */
                 case USB_SET_ADDRESS:       setup_remaining = SETUP_PACKET->wValueL; break;
                 case USB_SET_CONFIGURATION: configuration_value = SETUP_PACKET->wValueL;
-                                            device_configured = (configuration_value != 0u) ? 1u : 0u; break;
+                                            device_configured = (configuration_value != 0u) ? 1u : 0u;
+#ifdef CH559_TELEMETRY_SINK
+                                            /* §9.4.5: configuring resets the toggle to DATA0; an armed
+                                             * packet stays armed (ACK), a closed sink closed */
+                                            UEP3_CTRL = (uint8_t)((UEP3_CTRL & MASK_UEP_R_RES) | bUEP_AUTO_TOG);
+#endif
+                                            break;
                 case USB_GET_CONFIGURATION: endpoint0_buffer[0] = configuration_value; length = 1; break;
                 case USB_GET_STATUS:        endpoint0_buffer[0] = 0; endpoint0_buffer[1] = 0; length = 2; break;
                 case USB_GET_INTERFACE:     endpoint0_buffer[0] = 0; length = 1; break;
@@ -167,6 +189,14 @@ void ch559_telemetry_isr(void) __interrupt(INT_NO_USB) __using(2)
         case UIS_TOKEN_OUT | 0:
             UEP0_CTRL = UEP_R_RES_ACK | UEP_T_RES_NAK;
             break;
+#ifdef CH559_TELEMETRY_SINK
+        case UIS_TOKEN_OUT | CH559_TELEMETRY_SINK_ENDPOINT:   /* a stream packet has landed */
+            if(U_TOG_OK){
+                UEP3_CTRL = (uint8_t)((UEP3_CTRL & ~MASK_UEP_R_RES) | UEP_R_RES_NAK);
+                sink_received++;
+            }
+            break;
+#endif
         case UIS_TOKEN_IN | 2:                       /* the host took the packet */
             UEP2_CTRL = (UEP2_CTRL & ~MASK_UEP_T_RES) | UEP_T_RES_NAK;
             UEP2_CTRL ^= bUEP_T_TOG;
@@ -178,6 +208,12 @@ void ch559_telemetry_isr(void) __interrupt(INT_NO_USB) __using(2)
     } else if(UIF_BUS_RST){
         UEP0_CTRL  = UEP_R_RES_ACK | UEP_T_RES_NAK;
         UEP2_CTRL  = UEP_T_RES_NAK;
+#ifdef CH559_TELEMETRY_SINK
+        /* the host has started over: whatever was armed belongs to the stream it abandoned, so the sink
+         * closes and stays closed until the main program restarts it (the header: the sink) */
+        UEP3_CTRL  = SINK_CLOSED;
+        sink_resets++;
+#endif
         USB_DEV_AD = 0x00;
         device_configured = 0u;
         endpoint2_busy    = 0u;
@@ -199,7 +235,16 @@ void ch559_telemetry_init(void)
     UEP0_DMA_H = (uint8_t)((uint16_t)endpoint0_buffer >> 8);
     UEP0_DMA_L = (uint8_t)(uint16_t)endpoint0_buffer;
     UEP4_1_MOD = 0x00;                               /* endpoints 1 and 4 unused */
+#ifdef CH559_TELEMETRY_SINK
+    UEP2_3_MOD = bUEP2_TX_EN | bUEP3_RX_EN;          /* endpoint 2 transmits, 3 receives (single 64-byte buffer) */
+    UEP3_CTRL  = SINK_CLOSED;
+    sink_armed = 0u;
+    sink_received = 0u;
+    sink_resets = 0u;
+    sink_resets_seen = 0u;
+#else
     UEP2_3_MOD = bUEP2_TX_EN;                        /* endpoint 2 transmits; 3 unused */
+#endif
     UEP2_DMA_H = (uint8_t)((uint16_t)endpoint2_buffer >> 8);
     UEP2_DMA_L = (uint8_t)(uint16_t)endpoint2_buffer;
     USB_DEV_AD = 0x00;
@@ -235,3 +280,39 @@ uint8_t ch559_telemetry_post(__xdata const uint8_t *packet, uint8_t length) __re
     endpoint2_busy = 1u;
     return 1u;
 }
+
+#ifdef CH559_TELEMETRY_SINK
+/* The USB interrupt is held off (IE_USB = 0) across the check and the opening, so a bus reset lands
+ * either before (the arm is refused) or after (the reset closes what was just opened): never between. */
+uint8_t ch559_telemetry_sink_arm(__xdata uint8_t *destination)
+{
+    IE_USB = 0;
+    if(sink_resets != sink_resets_seen){ IE_USB = 1; return 0u; }
+    UEP3_DMA_H = (uint8_t)((uint16_t)destination >> 8);
+    UEP3_DMA_L = (uint8_t)(uint16_t)destination;
+    sink_armed++;
+    UEP3_CTRL = (uint8_t)((UEP3_CTRL & ~MASK_UEP_R_RES) | UEP_R_RES_ACK);
+    IE_USB = 1;
+    return 1u;
+}
+
+uint8_t ch559_telemetry_sink_idle(void)
+{
+    return sink_received == sink_armed;
+}
+
+uint8_t ch559_telemetry_sink_reset(void)
+{
+    return sink_resets != sink_resets_seen;
+}
+
+/* The sink is closed here (by the reset, or never opened), so nothing lands while armed catches up. */
+void ch559_telemetry_sink_restart(void)
+{
+    IE_USB = 0;
+    sink_resets_seen = sink_resets;
+    sink_armed = sink_received;
+    UEP3_CTRL = (uint8_t)((UEP3_CTRL & ~MASK_UEP_R_RES) | UEP_R_RES_NAK);
+    IE_USB = 1;
+}
+#endif

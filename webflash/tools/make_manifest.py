@@ -15,7 +15,7 @@ this file without a citation is a bug — the same rule as the firmware.
     python3 webflash/tools/make_manifest.py            # writes webflash/manifest.json
     python3 webflash/tools/make_manifest.py --check    # exit 1 if it would change (for CI)
 """
-import json, sys, argparse, pathlib, subprocess
+import json, re, sys, argparse, pathlib, subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 WEB  = ROOT / "webflash"
@@ -113,10 +113,14 @@ def discover_apps(port_dir: pathlib.Path):
 SCREENSHOT_EXTENSIONS = (".jpg", ".png", ".webp")
 
 
+CATALOGUE_LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
+
+
 def read_catalogue(port_dir: pathlib.Path):
     """A target's CATALOGUE.md: '# group', '## name', a title line, then a description paragraph.
+    A line that is only a link, [words](address), is a link shown under the description.
 
-    Returns {name: dict(group, title, description)}. The format is described at the top of
+    Returns {name: dict(group, title, description, links)}. The format is described at the top of
     targets/ch559/CATALOGUE.md. A program it does not mention is still listed, just without words.
     """
     path = port_dir / "CATALOGUE.md"
@@ -125,18 +129,41 @@ def read_catalogue(port_dir: pathlib.Path):
         return entries
     for line in path.read_text().splitlines():
         if line.startswith("## "):
-            current = dict(group=group, title=None, description=[])
+            current = dict(group=group, title=None, description=[], links=[])
             entries[line[3:].strip()] = current
         elif line.startswith("# "):
             group, current = line[2:].strip(), None
         elif current is not None and line.strip():
+            link = CATALOGUE_LINK.fullmatch(line.strip())
             if current["title"] is None:
                 current["title"] = line.strip()
+            elif link:
+                current["links"].append(dict(text=link.group(1), url=link.group(2)))
             else:
                 current["description"].append(line.strip())
     for entry in entries.values():
         entry["description"] = " ".join(entry["description"])
     return entries
+
+
+def read_wiring(pid: str, port_dir: pathlib.Path):
+    """A target's WIRING.md and wiring.svg: which pins carry the signal and how to find them.
+
+    The paragraphs after the file's first (which says what the file is) are shown on the page, in order,
+    above the board's programs, beside the drawing. None for a target without the file.
+    """
+    path = port_dir / "WIRING.md"
+    if not path.is_file():
+        return None
+    blocks = [" ".join(line.strip() for line in block.splitlines())
+              for block in path.read_text().split("\n\n") if block.strip()]
+    paragraphs = [b for b in blocks if not b.startswith("#")][1:]
+    wiring = dict(paragraphs=paragraphs)
+    image = port_dir / "wiring.svg"
+    if image.is_file():
+        wiring["image"] = f"wiring/{pid}.svg"
+        wiring["image_source"] = str(image.relative_to(ROOT))
+    return wiring
 
 
 def describe_apps(pid: str, port_dir: pathlib.Path, apps):
@@ -147,6 +174,8 @@ def describe_apps(pid: str, port_dir: pathlib.Path, apps):
         entry = catalogue.get(app["name"])
         if entry:
             app.update(title=entry["title"], description=entry["description"], group=entry["group"])
+            if entry["links"]:
+                app["links"] = entry["links"]
         for ext in SCREENSHOT_EXTENSIONS:
             shot = port_dir / "screenshots" / (app["name"] + ext)
             if shot.is_file():
@@ -218,6 +247,9 @@ def build(only=None):
         for k in ("usb", "dfu", "uf2", "note", "summary"):
             if k in meta:
                 entry[k] = meta[k]
+        wiring = read_wiring(pid, pdir)
+        if wiring:
+            entry["wiring"] = wiring
         entry["apps"] = discover_apps(pdir)
         entry["groups"] = describe_apps(pid, pdir, entry["apps"])
         layout = read_flash_layout(pdir)

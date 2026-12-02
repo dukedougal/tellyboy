@@ -100,10 +100,11 @@ static uint8_t random_byte(void)
  * SHAPE_RADIUS_Q2. Centre is (3.5, 3.5) in cells, i.e. 14 in quarter units. */
 #define SHAPE_CENTRE_Q2   14        /* 3.5 cells, in quarter-cell units */
 #define SHAPE_RADIUS_Q2   17        /* just over four cells: a disc that fills the 8 x 8 grid */
-static uint8_t cell_in_shape(int8_t cx, int8_t cy)
+static uint8_t cell_in_shape(int8_t cx, int8_t cy) __reentrant
 {
-    __xdata int16_t ax = (int16_t)(cx * 4 - SHAPE_CENTRE_Q2);
-    __xdata int16_t ay = (int16_t)(cy * 4 - SHAPE_CENTRE_Q2);
+    static __xdata int16_t ax, ay;
+    ax = (int16_t)(cx * 4 - SHAPE_CENTRE_Q2);
+    ay = (int16_t)(cy * 4 - SHAPE_CENTRE_Q2);
     return (uint8_t)((ax * ax + ay * ay) <= (int16_t)(SHAPE_RADIUS_Q2 * SHAPE_RADIUS_Q2));
 }
 
@@ -124,23 +125,24 @@ static uint8_t cell_seen(uint8_t cx, uint8_t cy){ return (uint8_t)((cell_visited
 static void cell_mark(uint8_t cx, uint8_t cy){ cell_visited[cy] |= (uint8_t)(1u << cx); }
 
 /* carve from cell (cx, cy) into its neighbour in direction f: the wall block and the cell block */
-static void carve(uint8_t cx, uint8_t cy, uint8_t f)
+static void carve(uint8_t cx, uint8_t cy, uint8_t f) __reentrant
 {
     block_open((uint8_t)(CELL_BLOCK(cx) + FACING_DX[f]), (uint8_t)(CELL_BLOCK(cy) + FACING_DY[f]));
     block_open((uint8_t)(CELL_BLOCK(cx) + 2 * FACING_DX[f]), (uint8_t)(CELL_BLOCK(cy) + 2 * FACING_DY[f]));
 }
 /* a cell may be carved only if it is on the grid AND inside the shape the maze fills */
-static uint8_t cell_in_range(int8_t cx, int8_t cy)
+static uint8_t cell_in_range(int8_t cx, int8_t cy) __reentrant
 {
     if(cx < 0 || cy < 0 || cx >= (int8_t)MAZE_CELLS || cy >= (int8_t)MAZE_CELLS) return 0u;
     return cell_in_shape(cx, cy);
 }
 
-static void generate_maze(void)
+static void generate_maze(void) __reentrant
 {
-    __xdata uint8_t x, y, cx, cy, f, tries, found, walls, choice, candidates, candidate[FACING_COUNT];
-    __xdata uint8_t rooms_made = 0u;
-    __xdata int8_t nx, ny;
+    static __xdata uint8_t x, y, cx, cy, f, tries, found, walls, choice, candidates, candidate[FACING_COUNT];
+    static __xdata uint8_t rooms_made;
+    static __xdata int8_t nx, ny;
+    rooms_made = 0u;
     for(y = 0; y < MAP_SIZE; y++){ map_bits[y][0] = 0xFFu; map_bits[y][1] = 0xFFu; }
     for(y = 0; y < MAZE_CELLS; y++) cell_visited[y] = 0u;
     /* start at the middle of the shape, which is inside it whatever the shape is */
@@ -232,9 +234,10 @@ static uint8_t map_wall(int8_t x, int8_t y)
 }
 
 /* the cell at depth d ahead and k to the right of the viewer, in map coordinates */
-static uint8_t wall_at(uint8_t depth, int8_t lateral)
+static uint8_t wall_at(uint8_t depth, int8_t lateral) __reentrant
 {
-    __xdata uint8_t right = (uint8_t)((viewer_facing + 1u) & (FACING_COUNT - 1u));
+    static __xdata uint8_t right;
+    right = (uint8_t)((viewer_facing + 1u) & (FACING_COUNT - 1u));
     return map_wall((int8_t)(viewer_x + FACING_DX[viewer_facing] * (int8_t)depth + FACING_DX[right] * lateral),
                     (int8_t)(viewer_y + FACING_DY[viewer_facing] * (int8_t)depth + FACING_DY[right] * lateral));
 }
@@ -492,10 +495,10 @@ static __xdata uint8_t build_i, build_width;
 static __xdata int16_t build_step;
 static __xdata uint16_t build_addr;
 
-static void build_columns(void)
+static void build_columns(void) __reentrant
 {
     __code const geom_quad_t *q;
-    __xdata uint16_t i;
+    static __xdata uint16_t i;
     select_family();
     for(i = 0; i < COL_STRIDE * TV_COLUMNS; i += COL_STRIDE){ col_desc[i] = 255u; col_desc[i + COL_SHADE_OF] = 0u; }
     for(build_i = 0; build_i < cur_count; build_i++){
@@ -669,15 +672,16 @@ _Static_assert(60u * WALK_TENTHS_PER_CELL / 10u / GEOM_WALK_STATES >= 1u,
 static __xdata uint8_t pausing, last_turn_was_left;
 static __xdata uint16_t pause_started_field;
 
-static uint8_t cell_open(int8_t x, int8_t y){ return (uint8_t)!map_wall(x, y); }
+static uint8_t cell_open(int8_t x, int8_t y) __reentrant { return (uint8_t)!map_wall(x, y); }
 static uint8_t open_in(uint8_t facing_dir)
 {
     return cell_open((int8_t)(viewer_x + FACING_DX[facing_dir]), (int8_t)(viewer_y + FACING_DY[facing_dir]));
 }
 /* is direction d open from the cell one step ahead in `from`? */
-static uint8_t open_beyond(uint8_t from, uint8_t d)
+static uint8_t open_beyond(uint8_t from, uint8_t d) __reentrant
 {
-    __xdata int8_t ax = (int8_t)(viewer_x + FACING_DX[from]), ay = (int8_t)(viewer_y + FACING_DY[from]);
+    static __xdata int8_t ax, ay;
+    ax = (int8_t)(viewer_x + FACING_DX[from]); ay = (int8_t)(viewer_y + FACING_DY[from]);
     return cell_open((int8_t)(ax + FACING_DX[d]), (int8_t)(ay + FACING_DY[d]));
 }
 
@@ -799,10 +803,11 @@ static void creature_step(void)
 }
 
 /* depth of (x, y) straight ahead of the viewer with open line of sight, or 0 if not in view */
-static uint8_t depth_in_view(int8_t x, int8_t y)
+static uint8_t depth_in_view(int8_t x, int8_t y) __reentrant
 {
-    __xdata uint8_t d;
-    __xdata int8_t px = viewer_x, py = viewer_y;
+    static __xdata uint8_t d;
+    static __xdata int8_t px, py;
+    px = viewer_x; py = viewer_y;
     for(d = 1; d <= SPRITE_DEPTH_LAST; d++){
         px = (int8_t)(px + FACING_DX[viewer_facing]); py = (int8_t)(py + FACING_DY[viewer_facing]);
         if(px == x && py == y) return (d >= SPRITE_DEPTH_FIRST) ? d : 0u;
@@ -828,11 +833,11 @@ static void find_sprite_slots(void)
  * would have to swing across it, which needs a projection the device does not carry — so they are
  * held back rather than drawn in the wrong place. */
 static __xdata uint16_t place_addr;
-static void place_sprite(sprite_place_t *place, uint8_t depth, uint8_t image_index)
+static void place_sprite(sprite_place_t *place, uint8_t depth, uint8_t image_index) __reentrant
 {
     __code const sprite_image_t *img;
     __code const geom_quad_t *slot;
-    __xdata uint8_t idx;
+    static __xdata uint8_t idx;
     if(depth == 0u || manoeuvre != MAN_WALK){ place->active = 0u; return; }
     idx = sprite_slot_panel[depth];
     if(idx == 0xFFu){ place->active = 0u; return; }
@@ -1115,7 +1120,7 @@ static void event_put_asm(void)
  * cost seven instructions per event per PASS, in the interrupt, and every row is filled twice a
  * frame — once as the catch-up row and once as its own. Both passes of the build see the same
  * arguments, so they still agree about how many events a row has. */
-static void event_put(uint8_t row, uint8_t first, uint8_t last, uint8_t shade)
+static void event_put(uint8_t row, uint8_t first, uint8_t last, uint8_t shade) __reentrant
 {
     if(row == 0u || row >= TV_PICTURE_LINES) return;
     if(last <= first || last > TV_COLUMNS) return;
@@ -1218,10 +1223,11 @@ static void stack_check(void)
             "movx @dptr,a\n");
 }
 
-static void build_description(void)
+static void build_description(void) __reentrant
 {
-    __xdata uint8_t bank = (uint8_t)(draw_bank ^ 1u), c;
-    __xdata uint16_t row, started = tv_fields, late_before = tv_late_lines, running;
+    static __xdata uint8_t bank, c;
+    static __xdata uint16_t row, started, late_before, running;
+    bank = (uint8_t)(draw_bank ^ 1u); started = tv_fields; late_before = tv_late_lines;
     build_columns();
     build_stars();                      /* after the columns: a star behind a wall is dropped here */
     sink_bank = bank;

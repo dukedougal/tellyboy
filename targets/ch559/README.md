@@ -20,21 +20,40 @@ still holds: what changes is that the CH559's many private copies of the same tr
 | line source: text, fixed 32 columns with inverse video | `core/tv.c`, copy in `apps/demo/main.c` | `core/tv.c`'s, untouched | `demo`'s is the duplicate |
 | line source: text, run-time width | `apps/textstress/main.c`, older copy in `apps/clocktest/main.c` | textstress's, moved verbatim to `core/source_text_ring.c` | already attached to `tv_ring`; clocktest's is the one it was carried from |
 | line source: prebuilt lines | `box320`, `grayscaletest` (each with a private ring) | each program's own builders, untouched; the private rings go | - |
-| line source: persistent row buffers, with or without the colour rotation pass | `apps/maze8bit/tv_scanout.c`, identical copy in `apps/torus/`, superset in `apps/maze8bitcolor/tv_scanout.c` | the picture half of `apps/maze8bitcolor/tv_scanout.c`, verbatim, as `core/source_rows.c` | it is the superset: with `TV_COLOUR_ENABLED` 0 its row path is the mono files' line for line |
+| line source: persistent row buffers | `apps/maze8bit/tv_scanout.c`, identical copy in `apps/torus/`, superset in the colour maze's | the mono picture half of the colour maze's `tv_scanout.c`, verbatim, as `core/source_rows.c` | it was the superset: with its colour pass off its row path was the mono files' line for line (the colour pass was removed with the colour maze, 2026-12-02) |
 | audio | one: `core/ch559_audio_sd.c` | verbatim | - |
 | USB telemetry | one: `core/ch559_telemetry.c` | verbatim | - |
 
-`teletext` and `colorstd` are not brought across yet: deferred by the owner, 2026-11-29
-(`docs/EXCEPTIONS.md`, E-TELETEXT and E-COLORSTD).
+`alien`, `lattice`, the colour maze (`maze8bitcolor`, which failed on the television, and the colour pass of
+`core/source_rows.c` with it) and two earlier video players (`movie`, `tilevideo`) were removed on 2026-12-02
+at the owner's request; `videofromusbserver` and `videofromusbstick` are the video players. `teletext` and `colorstd` are not brought across yet: deferred by the owner, 2026-11-29
+(`doc/EXCEPTIONS.md`, E-TELETEXT and E-COLORSTD).
 
-Build and flash: [`BUILD.md`](BUILD.md). Recorded exceptions: [`docs/EXCEPTIONS.md`](docs/EXCEPTIONS.md).
-Cross-context variables: [`docs/HANDOVERS.md`](docs/HANDOVERS.md). Host verification: [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
+## Where things are
+
+| File or folder | What it is |
+|---|---|
+| [`BUILD.md`](BUILD.md) | how to build, flash, wire the board and make films |
+| [`CATALOGUE.md`](CATALOGUE.md) | what each program shows; the web flasher's page is built from it |
+| [`WIRING.md`](WIRING.md), `wiring.svg` | which pins carry video and audio, for the web flasher's page |
+| `Makefile` | `make APP=<name>`; a program's own settings are in its `apps/<name>/sources.mk` |
+| `core/` | the code programs share: the transport (`tv_ring`), the text engine (`tv.c`), the line sources, audio, USB |
+| `apps/<name>/` | one program each |
+| `tools/` | host tools: the timing generator, the build report, film encoders and senders, report readers |
+| [`doc/pseudocode.md`](doc/pseudocode.md) | the video driver from reset to the pin, in pseudocode |
+| [`doc/HANDOVERS.md`](doc/HANDOVERS.md) | every variable more than one context touches, and who writes it |
+| [`doc/EXCEPTIONS.md`](doc/EXCEPTIONS.md) | where a program does not meet a project rule, and why it stands |
+| [`doc/VERIFICATION.md`](doc/VERIFICATION.md) | the comparisons made when the programs moved onto one transport |
+| `doc/SOLVED-PROBLEMS/` | faults found on this part and what fixed each |
+| [`doc/telemetry-over-usb.md`](doc/telemetry-over-usb.md) | getting numbers off the board over its USB cable |
+| `doc/sof-colour-discipline.md` | measuring the board's clock against USB (written for the original port's colour tests) |
+| `CLAUDE.md`, `CREDITS.md` | the rules this directory was built under; credits |
 
 ## The programs (17; `make APP=<name>`)
 
 | Program | Status | Transport | Line source | Exceptions recorded |
 |---|---|---|---|---|
-| `alien`, `border`, `cube`, `cubeshaded`, `lattice`, `plasma`, `torusmesh` | IN: sources byte-identical, `main.bin` byte-identical to the original's | shared | its own `tv_ring_render` | E-PRODUCER |
+| `border`, `cube`, `cubeshaded`, `plasma`, `torusmesh` | IN: sources byte-identical, `main.bin` byte-identical to the original's | shared | its own `tv_ring_render` | E-PRODUCER |
 | `textstress` | IN WITH CHANGES (renderer moved out, unedited) | shared | `core/source_text_ring.c` | E-PRODUCER, E-TEXTROW |
 | `box320`, `grayscaletest` | IN WITH CHANGES | shared | their own prebuilt lines | E-PRODUCER; grayscaletest E-OVERLAY |
 | `clocktest` | IN WITH CHANGES | shared | `core/source_text_ring.c` (32 x 24) | E-PRODUCER, E-TEXTROW |
@@ -42,7 +61,8 @@ Cross-context variables: [`docs/HANDOVERS.md`](docs/HANDOVERS.md). Host verifica
 | `hello` (shared) | IN (`shared/apps/hello.c` untouched, compiled through `tb_shared_main.c`) | shared | `core/tv.c` text | E-PRODUCER, E-TEXTROW, E-OVERLAY |
 | `demo` | IN WITH CHANGES | shared | `core/tv.c` text and graphics (its checker) | E-PRODUCER, E-TEXTROW, E-OVERLAY; code limit raised by the owner |
 | `cyclebench`, `maze8bit` | IN (sources unchanged) | shared | `core/source_rows.c`, mono | E-PRODUCER, E-ROWLEAD; maze8bit E-OVERLAY |
-| `maze8bitcolor` | IN (sources unchanged) | shared | `core/source_rows.c`, colour | E-PRODUCER, E-OVERLAY |
+| `usbsticktest` | NEW in this port, 2026-12-02 (not in `ports/ch559`) | shared | `core/tv.c` text | - |
+| `videofromusbserver`, `videofromusbstick` (videofromusbserver's source, reading a stick) | NEW in this port, 2026-12-02 | shared | its own `tv_ring_render` | - |
 | `teletext`, `colorstd` | DEFERRED by the owner, 2026-11-29 | - | - | E-TELETEXT, E-COLORSTD |
 | `colorbars`, `colorsweep`, `colorstd72`, `leddiv1` | OUT, confirmed by the owner 2026-11-29 | - | - | - |
 

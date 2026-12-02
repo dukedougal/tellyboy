@@ -7,7 +7,7 @@
  *
  * The clock tree itself (the numbers and the datasheet formulas) is in ch559_clock_tree.h; this
  * header adds the register-level checks and the two init functions. See
- * docs/sof-colour-discipline.md for how colorbars measures the real RC against USB SOF.
+ * doc/sof-colour-discipline.md for how colorbars measures the real RC against USB SOF.
  */
 #ifndef CH559_SYSTEM_H
 #define CH559_SYSTEM_H
@@ -21,7 +21,7 @@
 #define CH559_USB_4X_REQUIRED_HZ  48000000UL      /* USB full speed x4, datasheet clock section "(Fixed)" */
 
 /* THESE CHECKS DESCRIBE THE PORT'S OWN CLOCK PLAN, the 288 MHz / 48 MHz tree in ch559_clock_tree.h
- * that nineteen of this port's twenty apps run. An app that programs its OWN clock instead defines
+ * that every program in this target runs (in ports/ch559, every one but teletext). An app that programs its OWN clock instead defines
  * CH559_APP_SUPPLIES_CLOCK_TREE and asserts its plan where that plan lives — apps/teletext does, in
  * its clock_tree.h, because its 28 MHz serializer has to divide into both the PAL line and the
  * teletext bit rate and the port's 48 MHz cannot do that.
@@ -71,9 +71,9 @@ void ch559_watchdog_disable(void);
  * fastest legal setting is 2. */
 void ch559_led_clock_set(uint8_t divisor);
 
-/* Composite out on LED0 = P3.2, MSB first, 20 mA drive. LEDC (P3.4) is driven because the LED
- * block clocks it, but it is not part of the signal. Drive is 5 mA (see the .c file: 20 mA ghosted
- * on a TV). Does NOT enable DMA; the engine does that. */
+/* Composite out on LED0 = P3.2, MSB first, 5 mA drive (see the .c file: 20 mA ghosted on a TV).
+ * LEDC (P3.4) is driven because the LED block clocks it, but it is not part of the signal. Does NOT
+ * enable DMA; the engine does that. */
 void ch559_led_scanout_pin_init(void);
 
 #endif /* CH559_SYSTEM_H */

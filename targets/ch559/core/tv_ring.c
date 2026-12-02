@@ -12,7 +12,7 @@
 #include "ch559_isr_dptr.h"
 #include "tv_ring.h"
 #ifdef TV_RING_STANDS_ASIDE_FOR_AUDIO
-#include "ch559_audio_sd.h"      /* audio_sd_timer0_stood_aside */
+#include "ch559_audio_sd.h"      /* audio_sd_timer0_stood_aside; the feed shares this handler's bank */
 #endif
 
 #ifndef TV_RING_XRAM
@@ -22,6 +22,8 @@ hand-placed memory map decides where the templates and the slot ring live"
 _Static_assert(TV_RING_XRAM + TV_RING_XRAM_BYTES <= CH559_XRAM_BYTES,
                "the ring runs off the end of XRAM");
 _Static_assert((TV_RING_DEPTH & TV_RING_INDEX_MASK) == 0u, "ring depth must be a power of two");
+_Static_assert((TV_RING_XRAM % TV_BYTES_PER_DMA_WORD) == 0u && (TV_RING_LINE_BYTES % TV_BYTES_PER_DMA_WORD) == 0u,
+               "LED DMA sources must be at even addresses: every template and slot");
 
 __code const tv_ring_rate_t tv_ring_rates[CH559_RATE_COUNT] = { CH559_RATE_TABLE(TV_RING_RATE_ROW) };
 
@@ -58,21 +60,31 @@ __data  static uint8_t line_dma_words;
 __xdata static uint8_t producer_slot, current_segment;
 __xdata static uint16_t producer_line, field_lines, picture_top_line, picture_bottom_line;
 __xdata static uint16_t requested_picture_lines, scheduled_addr;
+#ifdef TV_RING_REBAND
+/* the standard running, kept for tv_ring_reband; and its working values (main program only) */
+__xdata static uint16_t running_active_first_line, running_active_lines;
+__xdata static uint16_t reband_lines, reband_top, reband_bottom, reband_latest_bottom;
+#endif
 __xdata static uint8_t  requested_picture_bytes;
 
 /* the field, as a table walked by ONE monotonic comparison: lines arrive in order, so the usual
  * cost is zero iterations and the worst is one. An if-ladder over the same boundaries costs every
  * comparison on every line. */
 #define SEGMENT_TABLE_SIZE  6u
+/* the field's six segments, in order */
+#define SEGMENT_INDEX_EQUALISING_BEFORE  0u
+#define SEGMENT_INDEX_VSYNC              1u
+#define SEGMENT_INDEX_EQUALISING_AFTER   2u
+#define SEGMENT_INDEX_BLANK_ABOVE        3u
+#define SEGMENT_INDEX_PICTURE            4u
+#define SEGMENT_INDEX_BLANK_BELOW        5u
 #define SEGMENT_EQUALISING  0u
 #define SEGMENT_VSYNC       1u
 #define SEGMENT_BLANK       2u
 #define SEGMENT_PICTURE     3u     /* anything from here up is rendered, not templated */
 __xdata static uint16_t segment_end_line[SEGMENT_TABLE_SIZE];
 __xdata static uint8_t  segment_kind[SEGMENT_TABLE_SIZE];
-/* the table is written out in full in tv_ring_start; this holds the two together */
-#define SEGMENT_TABLE_ENTRIES_WRITTEN  6u
-_Static_assert(SEGMENT_TABLE_ENTRIES_WRITTEN == SEGMENT_TABLE_SIZE,
+_Static_assert(SEGMENT_INDEX_BLANK_BELOW + 1u == SEGMENT_TABLE_SIZE,
                "tv_ring_start writes a different number of segments than the table holds");
 
 /* Timer0 in mode 2 reloads from TH0, so a reload of 0 is the full 256 counts, and the input is
@@ -129,17 +141,24 @@ static void schedule_line(void)
  * are in XDATA, so that part does use a data pointer, and saves it the way ch559_isr_dptr.h says:
  * XBUS_AUX, DPS forced to 0, then DPTR0, and on the way out DPTR0 first and the DPS bit alone.
  *
- * Bank TV_RING_RELOAD_BANK is this handler's own (__using reserves it; __naked alone would not):
- * R0 names the register, R1 walks the two address tables, R6 holds the slot, R7 holds A.
+ * Bank TV_RING_RELOAD_BANK (__using reserves it; __naked alone would not). This handler uses R0 (the
+ * register it writes, and the tables it reads), R2 (A, kept) and R6 (the slot) and nothing else: R1 and
+ * R5 belong to the audio feed, which shares this bank because the two run at the same priority and so
+ * never interrupt each other (core/ch559_audio_sd.h, "register banks").
  * It returns with RETI. A C handler holding inline assembly leaves through SDCC's
  * sdcc_atomic_maybe_rollback instead (core/ch559_interrupt_exit.c says what that did). */
 #define TV_RING_RELOAD_BANK      1
 #define PSW_BANK_SHIFT           3      /* PSW.RS1:RS0, bits 4:3, select the register bank */
 #define RING_INDEX_MASK_ASM      3      /* TV_RING_INDEX_MASK without its suffix: the assembler reads this one */
 _Static_assert(RING_INDEX_MASK_ASM == TV_RING_INDEX_MASK, "the reload handler wraps the slot at a different depth");
-/* push psw 2, mov psw 3, mov r7,a 1, mov r1,# 2, mov a,@r1 1, mov r6,a 1, add 2, mov r1,a 1,
- * mov a,@r1 1, mov r0,# 2, movx 1 (AH); mov a,r6 1, add 2, mov r1,a 1, mov a,@r1 1, mov r0,# 2,
+/* push psw 2, mov psw 3, mov r2,a 1, mov r0,# 2, mov a,@r0 1, mov r6,a 1, add 2, mov r0,a 1,
+ * mov a,@r0 1, mov r0,# 2, movx 1 (AH); mov a,r6 1, add 2, mov r0,a 1, mov a,@r0 1, mov r0,# 2,
  * movx 1 (AL); mov r0,# 2, mov a,direct 2, movx 1 (CN) */
+#ifdef TV_RING_STANDS_ASIDE_FOR_AUDIO
+_Static_assert(AUDIO_FEED_BANK == TV_RING_RELOAD_BANK, "the audio feed is written to share this handler's bank");
+_Static_assert(AUDIO_FEED_POINTER_REGISTER == 1 && AUDIO_FEED_COUNT_REGISTER == 5,
+               "this handler leaves R1 and R5 alone for the audio feed, and uses R0, R2 and R6");
+#endif
 #define RELOAD_CYCLES_TO_REARM   30
 #define RELOAD_CYCLES_KNOWN_GOOD 38     /* ports/ch559's handler: no jitter under the audio feed (above) */
 _Static_assert(RELOAD_CYCLES_TO_REARM < RELOAD_CYCLES_KNOWN_GOOD, "the reload re-arms later than the handler measured good");
@@ -148,31 +167,31 @@ void tv_ring_dma_isr(void) __interrupt(INT_NO_INT0) __using(TV_RING_RELOAD_BANK)
     __asm
         push  psw
         mov   psw, #(TV_RING_RELOAD_BANK << PSW_BANK_SHIFT)
-        mov   r7, a
+        mov   r2, a
         ; ---- re-arm: the address of the slot to send, then the word count
-        mov   r1, #_consumer_slot
-        mov   a, @r1
+        mov   r0, #_consumer_slot
+        mov   a, @r0
         mov   r6, a
         add   a, #_scheduled_addr_high
-        mov   r1, a
-        mov   a, @r1
+        mov   r0, a
+        mov   a, @r0
         mov   r0, #_pLED_DMA_AH
         movx  @r0, a
         mov   a, r6
         add   a, #_scheduled_addr_low
-        mov   r1, a
-        mov   a, @r1
+        mov   r0, a
+        mov   a, @r0
         mov   r0, #_pLED_DMA_AL
         movx  @r0, a
         mov   r0, #_pLED_DMA_CN
         mov   a, _line_dma_words
         movx  @r0, a
         ; ---- the next interrupt sends the slot after this one
-        mov   r1, #_consumer_slot
+        mov   r0, #_consumer_slot
         mov   a, r6
         inc   a
         anl   a, #RING_INDEX_MASK_ASM
-        mov   @r1, a
+        mov   @r0, a
         ; ---- late line: the slot just armed is the one the producer is on
         push  _XBUS_AUX
         anl   _XBUS_AUX, #(0xFF ^ DPS)
@@ -196,7 +215,7 @@ void tv_ring_dma_isr(void) __interrupt(INT_NO_INT0) __using(TV_RING_RELOAD_BANK)
         pop   acc
         anl   a, #DPS
         orl   _XBUS_AUX, a
-        mov   a, r7
+        mov   a, r2
         pop   psw
         reti
     __endasm;
@@ -248,7 +267,8 @@ void tv_ring_init(void)
     ch559_led_scanout_pin_init();
     ch559_xsfr_paged_access_enable();             /* the reload handler names the DMA registers through R0 */
     T2MOD &= (uint8_t)~(bT0_CLK | bTMR_CLK);      /* Timer0 counts Fsys/12 */
-    TMOD = (TMOD & 0xF0u) | 0x02u;                /* mode 2, 8-bit auto-reload */
+    /* Timer0's four bits of TMOD: timer (not counter), not gated, mode 2 = 8-bit auto-reload */
+    TMOD = (uint8_t)((TMOD & (uint8_t)~(bT0_GATE | bT0_CT | MASK_T0_MOD)) | bT0_M1);
     TH0 = TIMER_RELOAD_FULL_SPAN; TL0 = TIMER_RELOAD_FULL_SPAN;
     PX0 = 1;                                      /* the hand-off outranks the producer */
     IT0 = 1; EX0 = 1; ET0 = 1; TR0 = 1;
@@ -258,9 +278,13 @@ void tv_ring_start(uint8_t rate_index, uint8_t standard)
 {
     __code const tv_ring_rate_t *rate = &tv_ring_rates[rate_index];
     __code const tv_ring_geometry_t *geometry = &rate->geometry[standard];
-    uint8_t slot, n = 0;
+    uint8_t slot;
 
-    EA = 0;                                       /* nothing may scan while the clock moves */
+    /* Neither video interrupt runs while the stream is rebuilt. Only those two are held off: this
+     * used to be EA = 0, which also stopped the audio feed for the several milliseconds the seven
+     * buffers take to rebuild, an audible gap at every standard or mode change (heard on demo,
+     * 2026-12-02). */
+    EX0 = 0; ET0 = 0;
     ch559_system_clock_set(rate->pll_multiplier, CH559_USB_4X_DIVISOR, rate->system_divisor);
     ch559_led_clock_set(rate->led_divisor);
     line_dma_words          = geometry->line_dma_words;
@@ -278,6 +302,10 @@ void tv_ring_start(uint8_t rate_index, uint8_t standard)
     picture_top_line    = geometry->active_first_line
                         + (uint16_t)((geometry->active_lines - tv_ring_picture_lines) / 2u);
     picture_bottom_line = picture_top_line + tv_ring_picture_lines;
+#ifdef TV_RING_REBAND
+    running_active_first_line = geometry->active_first_line;
+    running_active_lines      = geometry->active_lines;
+#endif
 
     tv_line_build_pulse_pair(template_equalising, TV_RING_LINE_BYTES, geometry->line_bits,
                              geometry->eq_pulse_bits);
@@ -290,12 +318,18 @@ void tv_ring_start(uint8_t rate_index, uint8_t standard)
         tv_line_build_hsync(slot_ring + (uint16_t)slot * TV_RING_LINE_BYTES, TV_RING_LINE_BYTES,
                             geometry->hsync_bits);
 
-    segment_kind[n] = SEGMENT_EQUALISING; segment_end_line[n++] = geometry->vsync_broad_start_line;
-    segment_kind[n] = SEGMENT_VSYNC;      segment_end_line[n++] = geometry->vsync_post_eq_start_line;
-    segment_kind[n] = SEGMENT_EQUALISING; segment_end_line[n++] = geometry->vsync_end_line;
-    segment_kind[n] = SEGMENT_BLANK;      segment_end_line[n++] = picture_top_line;
-    segment_kind[n] = SEGMENT_PICTURE;    segment_end_line[n++] = picture_bottom_line;
-    segment_kind[n] = SEGMENT_BLANK;      segment_end_line[n++] = field_lines;
+    segment_kind[SEGMENT_INDEX_EQUALISING_BEFORE] = SEGMENT_EQUALISING;
+    segment_end_line[SEGMENT_INDEX_EQUALISING_BEFORE] = geometry->vsync_broad_start_line;
+    segment_kind[SEGMENT_INDEX_VSYNC] = SEGMENT_VSYNC;
+    segment_end_line[SEGMENT_INDEX_VSYNC] = geometry->vsync_post_eq_start_line;
+    segment_kind[SEGMENT_INDEX_EQUALISING_AFTER] = SEGMENT_EQUALISING;
+    segment_end_line[SEGMENT_INDEX_EQUALISING_AFTER] = geometry->vsync_end_line;
+    segment_kind[SEGMENT_INDEX_BLANK_ABOVE] = SEGMENT_BLANK;
+    segment_end_line[SEGMENT_INDEX_BLANK_ABOVE] = picture_top_line;
+    segment_kind[SEGMENT_INDEX_PICTURE] = SEGMENT_PICTURE;
+    segment_end_line[SEGMENT_INDEX_PICTURE] = picture_bottom_line;
+    segment_kind[SEGMENT_INDEX_BLANK_BELOW] = SEGMENT_BLANK;
+    segment_end_line[SEGMENT_INDEX_BLANK_BELOW] = field_lines;
 
     producer_line = 0u; producer_slot = 0u; current_segment = 0u;
     tv_ring_fields = 0u; tv_ring_late_lines = 0u;
@@ -308,5 +342,33 @@ void tv_ring_start(uint8_t rate_index, uint8_t standard)
     LED_DMA_AH = scheduled_addr_high[0]; LED_DMA_AL = scheduled_addr_low[0];
     LED_DMA_CN = line_dma_words;
     LED_STAT = bLED_IF_DMA_END; LED_CTRL |= bLED_DMA_EN;
+    /* a transfer that ended while the reload was held off (a restart) must not be answered now: the
+     * line just armed is the first of the new stream */
+    IE0 = 0;
+    EX0 = 1; ET0 = 1;
     EA = 1;
 }
+
+#ifdef TV_RING_REBAND
+/* THE BAND, MOVED WITHOUT STOPPING THE STREAM. Called with the producer held off (ET0 = 0). The band
+ * may change only when no picture line is on the air or queued and none is left in this field: the
+ * producer is at least TV_RING_DEPTH lines past the later of the old and the new band's end, so every
+ * line still to be sent this field is a template, the producer is in the last segment, and the two
+ * boundaries that move are not looked at again until the field wraps. Otherwise nothing changes and
+ * the caller tries again; a band whose end leaves no such lines in the field never changes this way
+ * (the caller checks, or restarts with tv_ring_start). */
+uint8_t tv_ring_reband(void)
+{
+    reband_lines = (requested_picture_lines > running_active_lines) ? running_active_lines : requested_picture_lines;
+    reband_top = running_active_first_line + (uint16_t)((running_active_lines - reband_lines) >> 1);
+    reband_bottom = reband_top + reband_lines;
+    reband_latest_bottom = (picture_bottom_line > reband_bottom) ? picture_bottom_line : reband_bottom;
+    if(producer_line < (uint16_t)(reband_latest_bottom + TV_RING_DEPTH)) return 0u;
+    tv_ring_picture_lines = reband_lines;
+    picture_top_line      = reband_top;
+    picture_bottom_line   = reband_bottom;
+    segment_end_line[SEGMENT_INDEX_BLANK_ABOVE] = reband_top;
+    segment_end_line[SEGMENT_INDEX_PICTURE]     = reband_bottom;
+    return 1u;
+}
+#endif

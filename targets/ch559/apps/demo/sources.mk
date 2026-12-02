@@ -9,4 +9,4 @@ APP_EXTRA := core/tv.c core/tv_ring.c core/ch559_system.c core/tv_line_templates
 # The compiler's XRAM stops short of the top so the second checker line has a place (main.c,
 # XRAM_CHECKER_LINE_ODD); the program uses under 100 bytes of it.
 APP_XRAM_SIZE := 0x0640
-APP_DEFS  := -DCH559_SDCC_XRAM_END=0x1740 -DTV_RING_XRAM=0x0400 -DTV_RING_LINE_ADDRESS -DTV_RING_STANDS_ASIDE_FOR_AUDIO
+APP_DEFS  := -DCH559_SDCC_XRAM_END=0x1740 -DTV_RING_XRAM=0x0400 -DTV_RING_LINE_ADDRESS -DTV_RING_REBAND -DTV_RING_STANDS_ASIDE_FOR_AUDIO

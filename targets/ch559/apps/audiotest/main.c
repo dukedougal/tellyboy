@@ -1,22 +1,22 @@
 /*
- * apps/audiotest — exercises the CH559's audio: the 1-bit sigma-delta stream on SPI0 MOSI (P1.5),
+ * apps/audiotest — exercises the CH559's audio: the 1-bit sigma-delta stream on UART1's TXD1 (P4.4),
  * through the engine's public audio calls only (tv_play, tv_audio, tv_audio_late in core/tv.h).
  *
- * WIRING: P1.5 and GND to the TV's audio input. The picture is a text page naming the test that is
+ * WIRING: P4.4 (the header pin labelled P44) and GND to the TV's audio input. The picture is a text page naming the test that is
  * playing and what it should sound like, so the person listening knows what to expect.
  *
  * THE SEQUENCE (each test SCENE_FIELDS long, then the next; it loops):
  *   MUTED           tv_audio(0): the stream carries silence. Should be silent.
  *   SILENCE         a 128 sample playing: the same idle pattern through the sample path.
- *   PITCH x5        one-period sine tables, full scale: 122, 244, 488, 977, 1953 Hz.
- *   LEVEL x5        977 Hz at 0, -6, -18, -30, -42 dB: the steps should sound evenly spaced, the last
+ *   PITCH x5        one-period sine tables, full scale: 122, 244, 487, 974, 1948 Hz.
+ *   LEVEL x5        974 Hz at 0, -6, -18, -30, -42 dB: the steps should sound evenly spaced, the last
  *                   barely there (a 1 LSB swing, the floor of 8-bit samples).
- *   SQUARE          488 Hz rail to rail: samples 0 and 255, the modulator's density extremes.
+ *   SQUARE          487 Hz rail to rail: samples 0 and 255, the modulator's density extremes.
  *   DC STEPS        a constant level, changed every SWITCH_FIELDS: a click at each change, silence
  *                   between. Exercises tv_play replacing a sample source while it plays.
  *   STAIRCASE       the five pitches in turn, every SWITCH_FIELDS: steps cleanly, no glitch between.
  *   CHIRP           a one-second sweep from 100 Hz to 3500 Hz, looped: smooth, no warble.
- *   MUTE TOGGLE     977 Hz switched on and off every SWITCH_FIELDS with tv_audio().
+ *   MUTE TOGGLE     974 Hz switched on and off every SWITCH_FIELDS with tv_audio().
  *   SPEECH          the demo's recorded speech: real programme material.
  *
  * WHAT IS MEASURED: LATE is tv_audio_late(), the audio refills that missed their deadline. It must
@@ -33,7 +33,7 @@
 
 /* the tables were generated for the rate the engine plays at (tools/gen_audio_test_tables.py) */
 #define TENTHS_PER_UNIT  10UL
-_Static_assert((unsigned long)AUDIO_BIT_HZ * TENTHS_PER_UNIT / AUDIO_BITS_PER_SAMPLE == AUDIO_TEST_TABLE_SAMPLE_RATE_X10,
+_Static_assert(AUDIO_SAMPLE_RATE_X10 == AUDIO_TEST_TABLE_SAMPLE_RATE_X10,
                "audio_test_tables.h was generated for a different sample rate: regenerate it");
 
 /* ---- timing, in fields (about 60 a second NTSC, 50 PAL) ---- */
@@ -109,7 +109,10 @@ static uint8_t  test_index, step_index, toggle_on;
 static uint16_t test_start_field, step_start_field;
 static uint16_t late_at_start;
 
+#pragma save
+#pragma nooverlay      /* in the producer interrupt: no overlay bytes shared with the main program */
 void app_scanline(__xdata unsigned char *dst, uint16_t y){ (void)dst; (void)y; }   /* text only */
+#pragma restore
 
 static void put_unsigned(uint8_t row, uint8_t col, uint16_t value){
     char digits[DIGITS_MAX]; uint8_t count = 0;
@@ -145,7 +148,7 @@ static void draw_page(void){
     tv_put_at(EXPECT_ROW, LEFT_COL, "EXPECT:");
     tv_put_at(EXPECT_ROW + 1u, LEFT_COL, test->expect);
     tv_put_at(LATE_ROW, LEFT_COL, "LATE REFILLS");
-    tv_put_at(WIRING_ROW, LEFT_COL, "P1.5 + GND TO TV AUDIO IN");
+    tv_put_at(WIRING_ROW, LEFT_COL, "P44 + GND TO TV AUDIO IN");
     tv_put_at(WIRING_ROW_2, LEFT_COL, "PROG: SETUP MENU");
 }
 

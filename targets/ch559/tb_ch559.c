@@ -45,7 +45,13 @@ void     tb_graphics_mode(void){ tv_graphics_mode(); }
  * tb_scanline to call. SDCC has no weak symbols, so the Makefile tells this file which case it
  * is: TB_APP_USES_GFX is set when the app's source includes tellyboy_gfx.h. */
 #if TB_APP_USES_GFX
+#pragma save
+#pragma nooverlay      /* in the producer interrupt: no overlay bytes shared with the main program */
 void app_scanline(__xdata unsigned char *dst, uint16_t y){ tb_scanline(dst, y); }
+#pragma restore
 #else
+#pragma save
+#pragma nooverlay      /* in the producer interrupt: no overlay bytes shared with the main program */
 void app_scanline(__xdata unsigned char *dst, uint16_t y){ (void)dst; (void)y; }
+#pragma restore
 #endif

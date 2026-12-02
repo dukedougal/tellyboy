@@ -1,7 +1,7 @@
 /*
  * ch559_interrupt_exit.c — the routine SDCC's interrupt handlers leave through, for a program that
- * runs code outside register bank 0. Every program here does (the transport's reload interrupt is
- * in bank 1, the audio's two in banks 2 and 3), so the Makefile links this into every program.
+ * runs code outside register bank 0. Every program here does (the transport's reload interrupt and
+ * the audio feed share bank 1, the audio modulator is in bank 3, the USB telemetry interrupt in bank 2), so the Makefile links this into every program.
  *
  * WHAT IT REPLACES. SDCC ends an interrupt handler with a plain RETI unless the handler's body holds
  * inline assembly or calls a function; then it ends it with `ljmp sdcc_atomic_maybe_rollback`, a

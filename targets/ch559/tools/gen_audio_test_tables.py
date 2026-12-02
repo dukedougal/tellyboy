@@ -4,27 +4,28 @@
     python3 tools/gen_audio_test_tables.py > apps/audiotest/audio_test_tables.h
 
 Samples are 8-bit unsigned with 128 as silence (core/ch559_audio_sd.h, "levels"), at the engine's
-sample rate: Fsys / AUDIO_SPI_CLOCK_DIVISOR / AUDIO_BITS_PER_SAMPLE = 48 MHz / 48 / 128 = 7812.5 Hz.
-The header records that rate, and apps/audiotest asserts the firmware still plays at it.
+sample rate, AUDIO_SAMPLE_RATE_X10: UART1 at Fsys * 2 / 16 / 7 = 857,142 baud, 10 slots a byte, 11
+bytes a sample = 7792.2 Hz (C integer arithmetic: 77,922 tenths). The header records that rate, and
+apps/audiotest asserts the firmware still plays at it.
 
 A tone is ONE PERIOD of a whole number of samples, so tv_play() loops it seamlessly: the pitches
 are the sample rate divided by the period, not round numbers.
 """
 import math
 
-SAMPLE_RATE_X10 = 78125            # 7812.5 Hz, tenths: Fsys 48e6 / 48 / 128 (see the docstring)
+SAMPLE_RATE_X10 = 48_000_000 * 2 // 16 // 7 * 10 // 10 // 11   # 77,922: AUDIO_SAMPLE_RATE_X10 (docstring)
 SAMPLE_RATE = SAMPLE_RATE_X10 / 10
 CENTRE = 128                       # silence
 FULL_SCALE = 127                   # the largest swing either side of CENTRE that stays in 1..255
 
-PITCH_PERIODS = [64, 32, 16, 8, 4]         # samples per period: 122, 244, 488, 977, 1953 Hz
-LEVEL_PERIOD = 8                           # the 977 Hz tone the level steps use
+PITCH_PERIODS = [64, 32, 16, 8, 4]         # samples per period: 122, 244, 487, 974, 1948 Hz
+LEVEL_PERIOD = 8                           # the 974 Hz tone the level steps use
 LEVEL_DB = [0, -6, -18, -30, -42]          # 8-bit output: -42 dB is a swing of 1 LSB
-SQUARE_PERIOD = 16                         # 488 Hz, rail to rail
+SQUARE_PERIOD = 16                         # 487 Hz, rail to rail
 DC_LEVELS = [0, 64, 128, 192, 255]         # the density extremes and the quarter points
 CHIRP_START_HZ = 100.0
-CHIRP_END_HZ = 3500.0                      # below the 3906 Hz Nyquist limit
-CHIRP_SECONDS = 1.0                        # flash: one second is 7813 bytes
+CHIRP_END_HZ = 3500.0                      # below the 3896 Hz Nyquist limit
+CHIRP_SECONDS = 1.0                        # flash: one second is 7792 bytes
 CHIRP_AMPLITUDE = 100                      # below full scale: headroom for the TV's input
 
 

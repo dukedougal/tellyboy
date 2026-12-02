@@ -11,14 +11,14 @@
  *   - DMA-end ISR (INT0, HIGH priority via PX0): scanout reload, tiny (tv_ring_dma_isr).
  *   - PRODUCER (Timer0, low priority): tv_ring's; it calls core/tv.c's tv_ring_render, which
  *     renders a text line or, in a checker scene, calls this app's app_scanline.
- *   - AUDIO FEED (SPI0, HIGH priority): one sigma-delta byte per SPI byte, out of P1.5.
+ *   - AUDIO FEED (UART1, HIGH priority): two sigma-delta bytes into UART1's FIFO, out of P4.4 (P44).
  *   - AUDIO MODULATOR (Timer1 vector, low priority): refills the audio ring (core/ch559_audio_sd.c).
  *   - main loop (lowest): scene timing + the setup menu (core/tv.c, through tv_task); may block freely.
  * Model-small.
  *
  * This app used to carry its own copy of the engine, because its checkerboard scenes chose one of
  * two precomputed lines per line, a line kind core/tv.c did not have. A checker scene is now
- * core/tv.c's graphics mode: render_checker, unchanged, draws each line through app_scanline. The
+ * core/tv.c's graphics mode: app_scanline points each line at one of two ready-made lines. The
  * engine copy, its text renderer, glyph table builder and menu were duplicates of core/tv.c's and
  * are gone; the page builders, the scenes, the RAM readout and the pad-drive test are this app's.
  */
@@ -78,24 +78,18 @@ typedef struct {
     __code const char *label; /* all the same length, so each overwrites the last */
 } output_stage_t;
 static __code const output_stage_t output_stages[] = {
-    { 1u, 1u, 1u, "1/6 20MA OPEN-DRAIN+PULLUP " },  /* what the port runs normally */
+    { 1u, 1u, 1u, "1/6 20MA OPEN-DRAIN+PULLUP " },  /* what the port ran until 2026-09-20 */
     { 1u, 0u, 1u, "2/6 20MA PUSH-PULL         " },
     { 1u, 1u, 0u, "3/6 20MA OPEN-DRAIN NO PU  " },
     { 0u, 1u, 1u, "4/6 5MA  OPEN-DRAIN+PULLUP " },
-    { 0u, 0u, 1u, "5/6 5MA  PUSH-PULL         " },
+    { 0u, 0u, 1u, "5/6 5MA  PUSH-PULL         " },  /* what the port runs now (core/ch559_system.c) */
     { 0u, 1u, 0u, "6/6 5MA  OPEN-DRAIN NO PU  " },
 };
 #define OUTPUT_STAGE_COUNT  (sizeof(output_stages) / sizeof(output_stages[0]))
 __xdata uint8_t output_stage_index;
 #endif
 
-/* asm-referenced (must stay internal/direct-addressed): */
-__data uint8_t checker_start_level, checker_cell_bytes;
-/* render_checker's destination is core/tv.c's render_dest_*, the text renderer's: both run only in
- * the producer and never at once, and sharing the names leaves render_checker's assembly as it was. */
-extern __data uint8_t render_dest_high, render_dest_low;
-extern __xdata uint16_t render_dest_addr;
-/* C-only scratch/state -> xdata, to spare internal RAM (render_checker runs only in the producer) */
+/* state in xdata, to spare internal RAM */
 __xdata uint8_t current_scene, checker_height_log2, checker_width_log2;
 
 /* checkerboard cells: height 2^checker_height_log2 lines, width 2^checker_width_log2 bytes
@@ -176,44 +170,28 @@ __xdata __at (XRAM_CHECKER_LINE_EVEN) static unsigned char checker_line_even[TV_
 __xdata __at (XRAM_CHECKER_LINE_ODD)  static unsigned char checker_line_odd[TV_LINE_BUFFER_BYTES];
 __xdata __at (XRAM_TEMPLATE_BLANK)    static unsigned char blank_line_template[TV_LINE_BUFFER_BYTES];
 
-/* main program: fill one checker line's active width, starting at start_level */
-static void fill_checker_line(uint16_t line_address, uint8_t start_level){
-    render_dest_addr = line_address + TV_ACT0;
-    render_dest_high=(uint8_t)(render_dest_addr>>8); render_dest_low=(uint8_t)render_dest_addr;
-    checker_start_level=start_level;
-    checker_cell_bytes=(uint8_t)(1u << checker_width_log2);
-    __asm
-        push ar5
-        push ar7
-        mov  dph, _render_dest_high
-        mov  dpl, _render_dest_low
-        mov  a, _checker_start_level
-        mov  r5, _checker_cell_bytes
-        mov  r7, #TV_ACTN
-    09140$:
-        movx @dptr, a
-        inc  dptr
-        djnz r5, 09141$
-        xrl  a, #TV_LEVEL_INVERT_XOR  ; next cell: swap black and white
-        mov  r5, _checker_cell_bytes
-    09141$:
-        djnz r7, 09140$
-        pop  ar7
-        pop  ar5
-    __endasm;
+/* main program: fill one checker line's active width, starting at start_level. Plain C and its own
+ * variables: it used the text renderer's destination bytes and so had to hold the producer off, for
+ * the whole of both lines' building, about ten lines' time; the transport then ran out of lines and
+ * re-sent old ones (a jump on the screen at a scene change, seen 2026-12-02). */
+static void fill_checker_line(__xdata unsigned char *line, uint8_t level){
+    uint8_t byte, cell_bytes = (uint8_t)(1u << checker_width_log2), left_in_cell = cell_bytes;
+    for(byte = TV_ACT0; byte < TV_ACT0 + TV_ACTN; byte++){
+        line[byte] = level;
+        if(--left_in_cell == 0u){ level ^= TV_LEVEL_INVERT_XOR; left_in_cell = cell_bytes; }   /* next cell: swap black and white */
+    }
 }
-/* main program, once per checker scene. render_dest_* are the text renderer's, which does not run
- * in a checker scene; on the way into the first one the producer is held off while they are used. */
+/* main program, once per checker scene, with the producer running: coming from a text scene the two
+ * lines are not being sent; between checker scenes a line being sent while it is rebuilt shows the
+ * old or the new squares for that line, at the change only. */
 static void build_checker_lines(void){
-    uint8_t byte_index; uint8_t render_enabled = ET0;
-    ET0 = 0;
+    uint8_t byte_index;
     for(byte_index = 0; byte_index < TV_LINE_BUFFER_BYTES; byte_index++){
         checker_line_even[byte_index] = blank_line_template[byte_index];
         checker_line_odd[byte_index]  = blank_line_template[byte_index];
     }
-    fill_checker_line(XRAM_CHECKER_LINE_EVEN, (uint8_t)TV_LEVEL_WHITE);
-    fill_checker_line(XRAM_CHECKER_LINE_ODD,  (uint8_t)TV_LEVEL_BLANK);
-    ET0 = render_enabled;
+    fill_checker_line(checker_line_even, (uint8_t)TV_LEVEL_WHITE);
+    fill_checker_line(checker_line_odd,  (uint8_t)TV_LEVEL_BLANK);
 }
 /* A checker scene is core/tv.c's graphics mode: the producer asks for each of its 200 lines, and is
  * given the address of the ready-made line that row of squares starts with. */
@@ -278,7 +256,7 @@ void main(void){
     current_scene = 0; scene_setup(0);
 #endif
 
-    tv_play(au_speech, AU_NSAMP);  /* speech on P1.5, a sigma-delta stream (video is present, so the TV won't mute) */
+    tv_play(au_speech, AU_NSAMP);  /* speech on P4.4 (P44), a sigma-delta stream (video is present, so the TV won't mute) */
 
     for(;;){
         uint8_t paused = 0;

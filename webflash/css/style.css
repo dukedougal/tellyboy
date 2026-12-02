@@ -53,6 +53,10 @@ a{color:var(--accent)}
 .how{margin:.25rem 0 0;padding:.75rem 1rem;background:var(--raise);border:1px solid var(--line);border-radius:var(--radius);
   font-size:.95rem;color:var(--dim)}
 .how strong{color:var(--ink)}
+.wiring{display:grid;gap:1rem;margin:.5rem 0 0;padding:1rem;background:var(--raise);border:1px solid var(--line);border-radius:var(--radius)}
+.wiring-drawing img{display:block;width:100%;height:auto;border-radius:var(--radius)}
+.wiring-words h3{margin:0 0 .25rem;font-size:1.05rem}
+.wiring-words p{margin:.4rem 0 0;max-width:75ch;color:var(--dim)}
 .how.cannot{border-color:#6b5a2a}
 .group{margin:2rem 0 .75rem;font-size:.8rem;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);font-weight:600}
 
@@ -77,6 +81,7 @@ a{color:var(--accent)}
 .info h3{margin:0;font-size:1.25rem;line-height:1.3}
 .info .name{font:.85rem/1 var(--mono);color:var(--faint)}
 .info .description{margin:.25rem 0 0;color:var(--dim)}
+.info .links{margin:.4rem 0 0;padding-left:1.1rem}
 .actions{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;margin-top:auto;padding-top:.75rem}
 .flash{appearance:none;border:0;border-radius:999px;padding:.6rem 1.4rem;background:var(--accent);color:var(--accent-ink);
   font:700 1rem/1 system-ui,sans-serif;cursor:pointer}

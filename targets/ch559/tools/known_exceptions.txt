@@ -1,22 +1,11 @@
 # Findings of tools/check_build.py that a program already had in ports/ch559 and that are recorded,
-# not fixed (CLAUDE.md 0.3 rule 5; docs/EXCEPTIONS.md says why each is there).
+# not fixed (CLAUDE.md 0.3 rule 5; doc/EXCEPTIONS.md says why each is there).
 # One per line: <program> <check> <symbol> <reason>
 #   check is the report's letter: a vectors, b overlay, c library call, d XRAM, e stack, f code.
 grayscaletest b __mulint_PARM_2 the line choice multiplies a template index by the line length (TEMPLATE_BYTES), as the original's schedule_line did in its producer
 grayscaletest c __mulint the same multiply, called from tv_ring_render in the producer; the reference build calls it from its own producer
-audiotest b _render_text_PARM_2 core/tv.c's text renderer takes its row as a parameter in the producer, as in the reference (render_text_PARM_2/3 there)
-audiotest b _app_scanline_PARM_2 the graphics hook's y parameter, in the producer, as in the reference
-hello b _render_text_PARM_2 as audiotest; in the reference it was present but never ran (no vectors); with the vectors of step 8.3 it is live
-hello b _app_scanline_PARM_2 as audiotest; tb_ch559.c's app_scanline is fix F3
-demo b _render_text_PARM_2 core/tv.c's text renderer row parameter in the producer, as demo's own copy had in the reference
 maze8bit b __mulint_PARM_2 set_draw_pointers multiplies in the producer path, as in the reference
 maze8bit b ___memcpy_PARM_2 tv_field_ended copies the description in the producer, as in the reference
 maze8bit b ___memcpy_PARM_3 the same memcpy
 maze8bit c __mulint set_draw_pointers calls __mulint from the producer, as in the reference
 maze8bit c ___memcpy tv_field_ended calls memcpy from the producer, as in the reference
-maze8bitcolor b __mulint_PARM_2 as maze8bit: set_draw_pointers in the producer, as in the reference
-maze8bitcolor b ___memcpy_PARM_2 as maze8bit: tv_field_ended's copy, as in the reference
-maze8bitcolor b ___memcpy_PARM_3 the same memcpy
-maze8bitcolor b _usb_start_of_frame_sloc0_1_0 colour_clock.c's USB interrupt temporary shares overlay with main-path functions, as in the reference
-maze8bitcolor c __mulint as maze8bit, as in the reference
-maze8bitcolor c ___memcpy as maze8bit, as in the reference

@@ -1,7 +1,7 @@
 # Credits and provenance
 
 Everything in this directory is copied from `ports/ch559` or written for it; the sources of each file
-are listed in `docs/VERIFICATION.md`. Two files are not this project's own work:
+are listed in `doc/VERIFICATION.md`. Two files are not this project's own work:
 
 - `core/CH559.h` is WCH's register header for the CH559, the vendor's machine-readable form of its
   datasheet, carried verbatim from `ports/ch559/core/CH559.h`.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Minimal Intel-HEX (.ihx) -> raw .bin converter for CH559 flashing.
-Usage: ihx2bin.py in.ihx out.bin   (pads to >=256 bytes, which chflasher likes)."""
+Usage: ihx2bin.py in.ihx out.bin   (pads to >=256 bytes, which the flashing tools expect)."""
 import sys
 
 def main(ihx, out):

@@ -1,14 +1,5 @@
 {
  "_source": "tmp/reference/build/<program>/main.mem: ports/ch559 copied to tmp/reference and built 2026-11-29 with SDCC 4.5.0 #15242 (plan step 2.4)",
- "alien": {
-  "code_bytes": 4622,
-  "stack_available": 187,
-  "stack_start": "0x45",
-  "xram_bytes": 131,
-  "xram_end": "0x07c2",
-  "xram_max": 3776,
-  "xram_start": "0x0740"
- },
  "audiotest": {
   "code_bytes": 54994,
   "stack_available": 84,
@@ -99,15 +90,6 @@
   "xram_max": 1792,
   "xram_start": "0x1100"
  },
- "lattice": {
-  "code_bytes": 5030,
-  "stack_available": 187,
-  "stack_start": "0x45",
-  "xram_bytes": 132,
-  "xram_end": "0x07c3",
-  "xram_max": 3776,
-  "xram_start": "0x0740"
- },
  "maze8bit": {
   "code_bytes": 52632,
   "stack_available": 69,
@@ -116,15 +98,6 @@
   "xram_end": "0x156c",
   "xram_max": 1744,
   "xram_start": "0x1130"
- },
- "maze8bitcolor": {
-  "code_bytes": 58451,
-  "stack_available": 65,
-  "stack_start": "0xbf",
-  "xram_bytes": 1328,
-  "xram_end": "0x17bf",
-  "xram_max": 1392,
-  "xram_start": "0x1290"
  },
  "plasma": {
   "code_bytes": 4763,
