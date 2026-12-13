@@ -1,0 +1,5 @@
+# The 57.6 MHz plan (28.8 MHz bit clock, Fsys 57.6 MHz), every 320 x 200 program's (apps/plasma's, apps/maze8bit's):
+# the width 320 pixels at four bit clocks each needs (the 48 MHz plan's line holds 310), USB at 48 MHz exactly
+# (288 MHz / 6), the sound at 8,000 Hz (core/ch559_audio_sd.h). Columns as every rates.txt: PLL multiplier, system
+# divisor, LED divisor, label. ch559_clock_tree.h names the same plan.
+24  5  2   28.8M CPU58

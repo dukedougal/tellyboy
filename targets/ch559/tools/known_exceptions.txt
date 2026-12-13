@@ -1,0 +1,48 @@
+# Findings of tools/check_build.py that a program already had in ports/ch559 and that are recorded,
+# not fixed (CLAUDE.md 0.3 rule 5; doc/EXCEPTIONS.md says why each is there).
+# One per line: <program> <check> <symbol> <reason>
+#   check is the report's letter: a vectors, b overlay, c library call, d XRAM, e stack, f code, j the API, k placed
+#   buffers.
+# The space the linker leaves for the stack, below the reference build's figure; check (h), the worst-case DEPTH
+# against that space, is the gate, and each of these fits (2026-12-08):
+clocktest  e stack already below the reference on main before the contract merge; depth 40 of 144
+
+# (j) ONLY THE TELLYBOY API (the owner, 2026-12-08): the programs that still reach past the public headers, each with
+# the reason it cannot yet move. A program that adds an include outside the API fails its build. Brought down on
+# 2026-12-08 (C3, C7, C11): every program's watchdog call, telemetry, standard and field calls and TV_* names went.
+# THE ASSEMBLY RENDERERS: since 2026-12-08 cube, cubeshaded, maze8bit and plasma set the write position and store through
+# lines.h's primitives (tb_lines_fill_start, tb_lines_fill_start_at, TB_LINES_STORE), their pictures byte for byte the
+# same. torusmesh followed on 2026-12-09: its clear stores through them and its wire walk runs on the ordinary data
+# pointer, so no program selects DPTR1 itself.
+
+# THE PLAYERS AND THE CAMERA. The players draw through the line stream (C12), read the stick through tellyboy/file.h
+# (C13) and sound through tellyboy/audio.h's stream (2026-12-08); left: the stream from the Mac and the report build's
+# report, on the telemetry device's own protocol (a binary stream and report, not console text). The report is a
+# diagnostic build since 2026-12-08 (videofromusbserver-report and videofromusbstick-report, one mechanism since
+# 2026-12-09, so the stick program includes nothing of the telemetry), and the telemetry device takes the USB controller
+# the stick's host gives back (tb_file_end), so the stick program writes no register (their status text's font is tellyboy/font.h, D10). The camera's picture is a frame shown every
+# field, not a stream (docs/API.md C12): it keeps its renderer on the transport, its USB host and its sound, until
+# camera.h (D1).
+usbcameragreymic    j CH559.h the camera driver and its renderer on the transport, until camera.h (2026-12-08)
+usbcameragreymic    j ch559_audio_sd.h the microphone's sound, steered to the camera's clock in its own modulator code (2026-12-08)
+usbcameragreymic    j ch559_system.h the camera driver and its renderer on the transport, until camera.h (2026-12-08)
+usbcameragreymic    j ch559_telemetry.h the report build's report (2026-12-08)
+usbcameragreymic    j ch559_usb_stick.h the camera's USB host (2026-12-08)
+usbcameragreymic    j tv_line_format.h its renderer on the transport: a frame shown every field, not a stream (2026-12-08)
+usbcameragreymic    j tv_ring.h its renderer on the transport: a frame shown every field, not a stream (2026-12-08)
+videofromusbserver  j ch559_telemetry.h the stream from the computer, on the telemetry device's sink (and the report build's report) (2026-12-08)
+
+
+# (k) PLACED BUFFERS THAT SHARE ON PURPOSE: the stream player's held sound packet is the telemetry's endpoint 2 buffer
+# (sources.mk's map; apps/videofromusbserver/main.c asserts the order and says why the two are never in use at once).
+videofromusbserver  k  ch559_telemetry.endpoint2_buffer+stream_player.sound_hold  the sound hold is endpoint 2's buffer by design
+videofromusbserver-report  k  ch559_telemetry.endpoint2_buffer+stream_player.sound_hold  the sound hold is endpoint 2's buffer by design
+# The stick player's report build: the report's device endpoints reuse the stick's host packets. One after the other,
+# never together: the films are played with the controller a host (tb_file), then tb_file_end gives it back and the
+# telemetry takes it as a device for the report.
+videofromusbstick-report  k  ch559_telemetry.endpoint0_buffer+tb_file.file_command_slot  device and host turns of the one controller, never together
+videofromusbstick-report  k  ch559_telemetry.endpoint2_buffer+tb_file.file_staging  device and host turns of the one controller, never together
+
+# diag/ledring jumps into the ROM bootloader (BOOT_LOAD_ADDR 0xF400) on --bootloader: the chip's own code, not in the
+# image, so the depth walk cannot follow it; it never returns (2026-12-13).
+ledring  h stack the depth walk cannot read 0xF400: the ROM bootloader, entered and never returned from

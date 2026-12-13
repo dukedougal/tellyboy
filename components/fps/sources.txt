@@ -1,0 +1,4 @@
+# components/fps/sources.txt -- the frame rate, measured and drawn (<tellyboy/fps.h>). Needs text-mode, time and the
+# surface (its frame listener). One path per line, relative to the component directory. Read by components/sources.mk
+# and components/sources.cmake; a line starting with # is a comment.
+src/fps.c

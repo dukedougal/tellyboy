@@ -1,0 +1,32 @@
+# The CH559's AUDIO transport against checklists/decoupled-circular-dma-transport.md section 6, read from its code
+# 2026-12-09: the 1-bit sigma-delta bitstream on UART1's TXD1 (P4.4), core/ch559_audio_sd.c. Not a DMA: a CPU-fed ring.
+# The serialiser is UART1 and its 8-byte FIFO; the "transfer" is the feed interrupt's fixed chunk of
+# AUDIO_FEED_CHUNK_BYTES, copied from a fixed 16-byte ring of two halves into the FIFO each time it empties; the
+# producer is the modulator (Timer1's vector, pended by the feed at the end of each half), which refills the half the
+# feed is not reading. Each item is read in that sense; the format is transport-checklist.txt's.
+# Re-read 2026-12-09 for the second plan (the 320 x 200 programs at 57.6 MHz: UART1 divisor 10, 9 bytes a sample,
+# 8,000 Hz; ch559_audio_sd.h, the two plans): the feed, the ring, the modulator and their hand-over are unchanged, only
+# two constants differ, so every answer stands; a sample now spans more than a half, which C2, C4 and D2 already cover.
+# ITEM ANSWER CONFIRM EVIDENCE -- NOTE   (ANSWER yes/no; CONFIRM - from the code, image the built image, hw a board)
+A1 yes - targets/ch559/core/ch559_audio_sd.c:87 -- the ring's place is fixed (idata, audio_ring); the feed only walks and wraps it
+A2 yes - targets/ch559/core/ch559_audio_sd.h:88 -- the chunk a feed interrupt sends (AUDIO_FEED_CHUNK_BYTES) is a constant, never written at run time
+A3 yes - targets/ch559/core/ch559_audio_sd.c:87 -- the feed wraps at the ring's bottom by itself and never stops: the ring is closed
+A4 yes - targets/ch559/core/ch559_audio_sd.h:112 -- the ring is halves of AUDIO_HALF_BYTES, chosen for the refill's latency, not from a sample or a video line
+A5 yes - targets/ch559/core/ch559_audio_sd.c:20 -- the half, chunk, skip and bank sizes the assembly relies on are asserted
+B1 yes - targets/ch559/core/ch559_audio_sd.c:85 -- the feed says only that a half was played (halves_played, TF1); the modulator reads which half from the feed's pointer
+B2 yes - targets/ch559/core/ch559_audio_sd.c:121 -- the modulator writes the ring's contents only; the chunk never changes
+B3 yes - targets/ch559/core/ch559_audio_sd.c:111 -- a refill that is late leaves the feed sending the ring as it was; the modulator counts the halves it missed and skips their sample time
+B4 yes image targets/ch559/core/ch559_audio_sd.c:72,targets/ch559/core/ch559_audio_sd.c:97 -- the UART1 and Timer1 vectors; targets/ch559/tools/check_build.py (a) reads every vector from the built image
+B5 yes - targets/ch559/core/ch559_audio_sd.c:111 -- a stale lap is counted as late halves (audio_late), the one starvation figure a closed ring can give
+C1 yes - targets/ch559/core/ch559_audio_sd.c:45 -- the integrator, the sample being played and its bytes left persist across halves
+C2 yes - targets/ch559/core/ch559_audio_sd.c:47 -- a sample's bytes run on into the next half (audio_bytes_left): the fill stops at any byte and resumes there
+C3 yes - targets/ch559/core/ch559_audio_sd.h:88 -- the chunk sent per interrupt is fixed and unrelated to samples (7 or 9 bytes a sample by the plan, 2 a chunk, 8 a half)
+C4 yes - targets/ch559/core/ch559_audio_sd.c:47 -- a sample spans halves with no special case
+D1 no - targets/ch559/core/ch559_audio_sd.c:72 -- no length is written in the feed
+D2 no - targets/ch559/core/ch559_audio_sd.h:112 -- a half is not sized to whole samples (8 bytes against 7, or 9 at the 57.6 MHz plan)
+D3 no - targets/ch559/core/ch559_audio_sd.h:112 -- the ring's size references no sample or line length
+D4 no - targets/ch559/core/ch559_audio_sd.h:88 -- one chunk is not one sample
+D5 no - targets/ch559/core/ch559_audio_sd.c:47 -- nothing relies on samples aligning with halves
+F1 yes - targets/ch559/core/ch559_audio_sd.c:85 -- the modulator runs only when the feed, the serialiser's interrupt, pends it at the end of a half
+F2 yes - targets/ch559/core/ch559_audio_sd.h:143 -- no program call feeds the ring: a program gives a table or writes the sample stream, which the modulator reads
+F4 yes - targets/ch559/core/ch559_audio_sd.c:254 -- the ring's position is the feed's alone (its bank's R1) and its contents the modulator's alone; the main program writes neither once audio_sd_init has run

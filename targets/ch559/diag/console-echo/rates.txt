@@ -1,0 +1,8 @@
+# diag/console-echo -- ONE clock plan, the line programs' (Fpll 288: USB's divisor 6 is exact, and both text
+# configurations fit its window, which core/tb_text_ring.c asserts).
+#
+# Columns:  pll_mult  sys_div  led_div   [label]
+#   Fpll = 12 MHz (internal RC) x pll_mult
+#   Fsys = Fpll / sys_div
+#   bit rate = Fsys / led_div
+24  5  2   28.8M CPU58

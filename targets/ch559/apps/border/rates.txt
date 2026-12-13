@@ -1,0 +1,8 @@
+# apps/border — ONE clock plan. The reel varies the standard, not the silicon, so that what
+# changes between demos is the picture and nothing else.
+#
+# Columns:  pll_mult  sys_div  led_div   [label]
+#   Fpll = 12 MHz (internal RC) x pll_mult
+#   Fsys = Fpll / sys_div
+#   bit rate = Fsys / led_div
+24  5  2   28.8M CPU58

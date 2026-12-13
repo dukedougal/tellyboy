@@ -1,0 +1,33 @@
+# targets/ch559/programs.txt -- every program this target builds (tools/programs.py says the format). `python3
+# tools/programs.py sweep ch559` builds each and records its public symbols (tools/map_nm.py reads them from the SDCC
+# link map), which docs/API-REPORT.md's "linked by programs" column reads. The CH559 has no TB_VIDEO setting: each program is listed
+# with -. The build's image is build/<app>/; the sweep copies its map to one name, build/sweep.map, so the image it
+# checks is the same file whatever the program.
+@build make -s APP={app} {options} && cp build/{app}/main.map build/sweep.map
+@artifact build/sweep.map
+@nm python3 tools/map_nm.py
+@timeout 600
+
+audiotest            -
+border               -
+box320               -
+clocktest            -
+console-echo         -
+cube                 -
+cubeshaded           -
+cyclebench           -
+demo                 -
+grayscaletest        -
+hello                -
+maze8bit             -
+plasma               -
+text-only            -
+text-stress          -
+time-check           -
+torusmesh            -
+usbcameragreymic     -
+usbsticktest         -
+videofromusbserver   -
+videofromusbserver-report -
+videofromusbstick    -
+videofromusbstick-report -

@@ -1,0 +1,9 @@
+# apps/videofromusbserver — ONE clock plan, the line programs' (apps/border/rates.txt): Fsys 57.6 MHz, a 28.8 MHz
+# bit clock, whose window (189 bytes NTSC, 186 PAL) holds a 320-pixel line's 160 bytes, and at which the sound is
+# 8,000 Hz (core/ch559_audio_sd.h). Fpll 288, so USB's divisor (6) is exact.
+#
+# Columns:  pll_mult  sys_div  led_div   [label]
+#   Fpll = 12 MHz (internal RC) x pll_mult
+#   Fsys = Fpll / sys_div
+#   bit rate = Fsys / led_div
+24  5  2   28.8M CPU58

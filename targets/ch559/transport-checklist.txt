@@ -1,0 +1,34 @@
+# The CH559's video transport against checklists/decoupled-circular-dma-transport.md section 6, read from its code
+# 2026-12-09 (tools/conformance.py renders it into docs/API-REPORT.md and checks every item and every reference).
+# The LED interface's DMA has no descriptor chain and no circular mode: INT0 re-arms address and count for every
+# line. Coupled by silicon, the checklist's section E case (its own E section names this chip): the line-locked
+# reload is confined to tv_ring_dma_isr, and the A, B2, C3, C4 and D1-D4 answers below are the silicon's, not a choice.
+# SECTION E SAYS PART C APPLIES IN FULL, but for C2's mid-line resume point where a transfer is one line by silicon and
+# the producer fills whole lines: C1 yes; C2 no, section E's case -- the producer fills a whole line into a slot and
+# never stops part way through one, and since the reload re-arms a whole line every time, a fill resumable mid-line
+# would buy nothing (accepted 2026-12-09, docs/API.md section 7 P-CH559-C2); C3 and C4 no, by silicon. The audio
+# transport is assessed apart: audio-transport-checklist.txt.
+@silicon -- the LED interface's DMA has no descriptor chain and no circular mode: address and count are re-armed per line
+# ITEM ANSWER CONFIRM EVIDENCE -- NOTE   (ANSWER yes/no; CONFIRM - from the code, image the built image, hw a board)
+A1 no - targets/ch559/core/tv_ring.c:296,targets/ch559/core/tv_ring.c:302 -- the DMA address is re-armed per line (E: no chaining)
+A2 no - targets/ch559/core/tv_ring.c:304 -- LED_DMA_CN written per line (E)
+A3 no - targets/ch559/core/tv_ring.c:282 -- no hardware ring: INT0 restarts each transfer (E)
+A4 no - targets/ch559/core/tv_ring.h:77 -- a slot is the longest line's DMA words
+A5 yes - targets/ch559/core/tv_ring.c:70,targets/ch559/core/tv_ring.c:72,targets/ch559/core/tv_ring.c:73 -- XRAM fit, power-of-two depth and even DMA addresses asserted
+B1 yes - targets/ch559/core/tv_ring.c:240 -- INT0 says a transfer ended; the producer's and consumer's counts say which slot is free
+B2 no - targets/ch559/core/tv_ring.c:304 -- the re-arm writes the count (E)
+B3 yes hw targets/ch559/core/tv_ring.c:333 -- a line the producer had not finished is sent anyway and counted late; the DMA never stops
+B4 yes image targets/ch559/core/tv_ring.c:282 -- the INT0 vector; targets/ch559/tools/check_build.py (a) reads every vector from the built image
+B5 yes - targets/ch559/core/tv_ring.h:185 -- not CIRC: late lines are counted by the re-arm (tv_ring_late_lines)
+C1 yes - targets/ch559/core/tv_ring.c:163 -- the producer's counts and line state persist across lines
+C2 no - targets/ch559/core/tv_ring.c:671 -- the producer writes one whole line per slot and never stops part way through it: section E's case for a line-sized transfer (P-CH559-C2, accepted)
+C3 no - targets/ch559/core/tv_ring.h:77 -- one transfer is one line (E)
+C4 no - targets/ch559/core/tv_ring.h:77 -- a line is exactly one slot (E)
+D1 yes - targets/ch559/core/tv_ring.c:304 -- the count is written in the completion interrupt (E: by silicon)
+D2 yes - targets/ch559/core/tv_ring.h:78 -- slots are sized to hold exactly one line (E)
+D3 yes - targets/ch559/core/tv_ring.h:77 -- the slot size is the longest line's DMA words
+D4 yes - targets/ch559/core/tv_ring.c:282 -- one DMA transfer is one scanline (E: the silicon has no ring)
+D5 no - targets/ch559/core/tv_ring.c:73 -- each line is padded to whole DMA words on its own; no multi-line alignment is relied on
+F1 yes - targets/ch559/core/tv_ring.c:792,targets/ch559/core/tv_ring_vectors.h:20 -- the producer runs in Timer0's interrupt
+F2 yes - targets/ch559/core/tv_ring.h:30 -- no application call feeds the ring
+F4 yes - targets/ch559/core/tv_ring.c:979,targets/ch559/core/tv_ring.c:981,targets/ch559/core/tv_ring.c:1015,targets/ch559/core/tv_ring.c:1085,targets/ch559/core/tv_ring.c:1095,targets/ch559/core/tv_ring.c:1084 -- tv_ring_init enables neither interrupt; tv_ring_start holds both off, primes the ring, clears a latched INT0 and only then enables them (since 2026-12-08)
